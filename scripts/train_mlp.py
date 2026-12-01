@@ -88,6 +88,36 @@ def load_synthetic_dataset(cfg: DataConfig, seed: int) -> CrossSectionalDataset:
 
 
 def load_duckdb_dataset(cfg: DataConfig) -> CrossSectionalDataset:
+    """按 PIT 成分股与行情生成排序训练集, 按日标准化当日可见的特征
+
+    Args:
+        cfg: DuckDB 数据配置, 日期为 YYYY-MM-DD, 价格列默认 adj_close
+            feature_windows 是按交易记录数计的收益窗口, label_gap 与 label_horizon 定义未来标签
+
+    Returns:
+        CrossSectionalDataset: 训练与验证的 float32 特征和标签张量, 批次按交易日分组
+        特征列为 log_ret_1 和各 ret_{窗口}, 收益标签为小数, 缺特征或标签的样本省略
+
+    Raises:
+        FileNotFoundError: 数据库文件缺失
+        ValueError: 日期区间无效, 或样本不足以划分训练与验证集
+
+    Example:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as tmp:
+        ...     db = str(Path(tmp) / "sample.duckdb")
+        ...     with duckdb.connect(db) as con:
+        ...         _ = con.execute(
+        ...             "CREATE TABLE prices AS SELECT d::DATE AS date, ticker, 100 + day(d) AS close "
+        ...             "FROM generate_series(DATE '2024-01-01', DATE '2024-01-12', INTERVAL 1 DAY) t(d), "
+        ...             "unnest(['AAA', 'BBB']) AS names(ticker)"
+        ...         )
+        ...         _ = con.execute("CREATE TABLE universe AS SELECT DATE '2024-01-01' AS snapshot_date, ticker FROM prices GROUP BY ticker")
+        ...     cfg = DataConfig(db_path=db, price_col="close", start_date="2024-01-02",
+        ...                      end_date="2024-01-09", feature_windows=(1,), label_gap=0, label_horizon=1)
+        ...     load_duckdb_dataset(cfg).feature_names
+        ['log_ret_1', 'ret_1']
+    """
     db_path = Path(cfg.db_path)
     if not db_path.is_absolute():
         db_path = ROOT / db_path
@@ -178,19 +208,17 @@ def load_duckdb_dataset(cfg: DataConfig) -> CrossSectionalDataset:
     if df.empty:
         raise ValueError("DuckDB 查询返回空数据集, 请检查日期范围和数据库内容")
 
-    needed = [*feature_cols, "forward_return", "exit_date"]
-    df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=needed).reset_index(drop=True)
-
-    # 过滤横截面股票数不足 2 的日期
-    counts = df.groupby("date")["ticker"].transform("count")
-    df = df.loc[counts >= 2].reset_index(drop=True)
-
-    # 按日横截面标准化特征 (零前视偏差)
+    df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=feature_cols)
+    # 用当日的有效特征标准化, 之后才筛选可用于监督学习的标签
     for col in feature_cols:
         grp = df.groupby("date")[col]
         mean = grp.transform("mean")
         std = grp.transform("std").clip(lower=1e-8).fillna(1.0)
         df[col] = ((df[col] - mean) / std).clip(-5.0, 5.0)
+
+    df = df.dropna(subset=["forward_return", "exit_date"])
+    counts = df.groupby("date")["ticker"].transform("count")
+    df = df.loc[counts >= 2].reset_index(drop=True)
 
     unique_dates = np.sort(df["date"].unique())
     if len(unique_dates) < 2:

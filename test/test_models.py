@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import duckdb
+import pandas as pd
 import pytest
 import torch
 
-from event_finance_frame.config import CONFIG
+from event_finance_frame.config import CONFIG, DDL
+from event_finance_frame.db.operation import read_sql
 from event_finance_frame.models import (
     MLP,
+    DataConfig,
     ICLoss,
     LossConfig,
     ModelConfig,
@@ -22,6 +26,7 @@ from event_finance_frame.models import (
     resolve_device,
     save_checkpoint,
 )
+from scripts.train_mlp import load_duckdb_dataset
 
 
 def test_mlp_output_shape():
@@ -55,6 +60,52 @@ def test_ic_loss_bounds():
     y = torch.tensor([1.0, 2.0, 3.0, 4.0])
     assert torch.isclose(loss_fn(y, y), torch.tensor(-1.0), atol=1e-5)
     assert torch.isclose(loss_fn(-y, y), torch.tensor(1.0), atol=1e-5)
+
+    tied_scores = torch.ones(4, requires_grad=True)
+    loss_fn(tied_scores, y).backward()
+    assert torch.isfinite(tied_scores.grad).all()
+
+
+def test_training_features_do_not_depend_on_availability_of_future_labels(tmp_path):
+    db_path = tmp_path / "training.duckdb"
+    dates = pd.bdate_range("2024-01-02", periods=12).date
+    tickers = ("AAA", "BBB", "CCC")
+    with duckdb.connect(str(db_path)) as con:
+        con.execute(read_sql(DDL / "prices.sql"))
+        con.execute(read_sql(DDL / "universe.sql"))
+        con.executemany(
+            "INSERT INTO universe (snapshot_date, ticker, cik, name) VALUES (?, ?, '0', ?)",
+            [(dates[0], ticker, ticker) for ticker in tickers],
+        )
+        con.executemany(
+            "INSERT INTO prices (date, ticker, close) VALUES (?, ?, ?)",
+            [
+                (date, ticker, 100 + i * (2 ** j))
+                for i, date in enumerate(dates)
+                for j, ticker in enumerate(tickers)
+            ],
+        )
+    cfg = DataConfig(
+        source="duckdb",
+        db_path=str(db_path),
+        start_date=dates[1].isoformat(),
+        end_date=dates[8].isoformat(),
+        feature_windows=(1,),
+        label_gap=0,
+        label_horizon=1,
+        price_col="close",
+    )
+    complete = load_duckdb_dataset(cfg)
+    with duckdb.connect(str(db_path)) as con:
+        con.execute("DELETE FROM prices WHERE ticker = 'CCC' AND date > ?", [dates[2]])
+    partial = load_duckdb_dataset(cfg)
+    second_day_b = 1
+    assert complete.train_batches[1].numel() == 3
+    assert partial.train_batches[1].numel() == 2
+    assert torch.equal(
+        complete.x_train[complete.train_batches[1][second_day_b]],
+        partial.x_train[partial.train_batches[1][second_day_b]],
+    )
 
 
 def test_train_simple_cross_sectional_fit():

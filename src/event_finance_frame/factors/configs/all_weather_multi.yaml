@@ -1,0 +1,34 @@
+name: all_weather_multi
+description: 全天候多因子组合 (动量 + 风险调整动量 + 低波 + 质量 + 价值 + 回购, MAD去极值与行业中性化)
+combine: zscore_weighted
+winsorize: 3.0
+neutralize: sub_industry
+factors:
+  - name: mom_12_1
+    alias: mom_12_1
+    weight: 0.2
+    params: {}
+  - name: sharpe_mom_6_1
+    alias: sharpe_mom_6_1
+    weight: 0.15
+    params: {}
+  - name: vol_60
+    alias: vol_60
+    weight: -0.15
+    params: {}
+  - name: roe
+    alias: roe
+    weight: 0.15
+    params: {}
+  - name: accruals
+    alias: accruals
+    weight: -0.1
+    params: {}
+  - name: earnings_yield
+    alias: earnings_yield
+    weight: 0.15
+    params: {}
+  - name: buyback_yield
+    alias: buyback_yield
+    weight: 0.1
+    params: {}

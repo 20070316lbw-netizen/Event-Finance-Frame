@@ -18,7 +18,8 @@
 --          * 幽灵拆股校验: 大比例拆合股 (|ln(f)| >= 0.15) 须使当日价格更连续
 --            |ln((close / prev_close) / f)| < |ln(close / prev_close)|,
 --            自动过滤 Dolt 源的重复/错日拆股记录 (如 AMZN 2022-05-26, GOOGL 2022-06-30)
---        - 分红: ex 日之前的价格乘以 1 - amount / 前一交易日原始收盘价
+--        - 分红: 用除息日收盘价与原股本口径的股息计算可再投资的全收益
+--        - 拆股和现金分红同时写入 price_actions, 供按原始收盘价记账
 --        - 非交易日事件顺延至该段内 >= ex_date 的第一个交易日; 落在空档期的事件丢弃
 --   5. 更新 calendar 视图并返回写入 prices 的行数
 
@@ -48,6 +49,14 @@ CREATE TABLE IF NOT EXISTS prices (
     volume BIGINT,
     PRIMARY KEY (ticker, date),
     CHECK (volume >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS price_actions (
+    date DATE NOT NULL,
+    ticker VARCHAR NOT NULL,
+    share_multiplier DOUBLE NOT NULL,
+    cash_dividend DOUBLE NOT NULL,
+    PRIMARY KEY (date, ticker)
 );
 
 -- 2. 一次性扫描 ohlcv.csv 清洗并落入临时表: 剔除无效收盘价 + 全市场零成交的休市日
@@ -143,11 +152,8 @@ SELECT
     gap_before
 FROM seg;
 
--- 4. 全收益复权写入 prices
-DELETE FROM prices;
-
-INSERT INTO prices (date, ticker, open, high, low, close, adj_close, volume)
-WITH px AS (
+-- 4. 归并证券切段后的行情和生效日公司行动
+CREATE OR REPLACE TEMP TABLE segment_prices AS
     SELECT
         o.date,
         s.ticker,
@@ -163,10 +169,27 @@ WITH px AS (
     FROM clean_ohlcv AS o
     JOIN ticker_segment AS s
         ON o.act_symbol = s.symbol
-        AND o.date BETWEEN s.start_date AND s.end_date
+        AND o.date BETWEEN s.start_date AND s.end_date;
+
+DELETE FROM price_actions;
+
+INSERT INTO price_actions (date, ticker, share_multiplier, cash_dividend)
+WITH dividend_overrides (act_symbol, ex_date, amount) AS (
+    -- Dolt 在这些除息日记录了拆股折算后的 Apple 股息
+    -- 原股本金额来自 https://investor.apple.com/dividend-history/default.aspx
+    VALUES
+        ('AAPL', DATE '2012-08-09', 2.65),
+        ('AAPL', DATE '2012-11-07', 2.65),
+        ('AAPL', DATE '2013-02-07', 2.65),
+        ('AAPL', DATE '2013-05-09', 3.05),
+        ('AAPL', DATE '2013-08-08', 3.05),
+        ('AAPL', DATE '2013-11-06', 3.05),
+        ('AAPL', DATE '2014-02-06', 3.05),
+        ('AAPL', DATE '2014-05-08', 3.29),
+        ('AAPL', DATE '2020-08-07', 0.82)
 ),
 raw_events AS (
-    SELECT act_symbol, ex_date, 'split' AS kind, for_factor / to_factor AS value
+    SELECT act_symbol, ex_date, 'split' AS kind, to_factor / for_factor AS value
     FROM read_csv(
         getvariable('stocks_csv_dir') || '/split.csv',
         header = true,
@@ -179,7 +202,7 @@ raw_events AS (
     )
     WHERE to_factor > 0 AND for_factor > 0
     UNION ALL
-    SELECT act_symbol, ex_date, 'dividend' AS kind, amount AS value
+    SELECT d.act_symbol, d.ex_date, 'dividend' AS kind, coalesce(o.amount, d.amount) AS value
     FROM read_csv(
         getvariable('stocks_csv_dir') || '/dividend.csv',
         header = true,
@@ -188,25 +211,24 @@ raw_events AS (
             'ex_date': 'DATE',
             'amount': 'DOUBLE'
         }
-    )
-    WHERE amount > 0
+    ) AS d
+    LEFT JOIN dividend_overrides AS o USING (act_symbol, ex_date)
+    WHERE d.amount > 0
 ),
 mapped AS (
     -- ASOF: 找同一代码 >= ex_date 的第一条行情
     SELECT e.kind, e.value, e.ex_date, p.ticker, p.date, p.close, p.prev_close, p.start_date
     FROM raw_events AS e
-    ASOF JOIN px AS p
+    ASOF JOIN segment_prices AS p
         ON e.act_symbol = p.symbol
         AND p.date >= e.ex_date
 ),
-factors AS (
+actions AS (
     SELECT
         ticker,
         date,
-        CASE kind
-            WHEN 'split' THEN value
-            ELSE 1 - value / prev_close
-        END AS f
+        kind,
+        value
     FROM mapped
     WHERE ex_date >= start_date                          -- 事件必须落在该段内
         AND prev_close IS NOT NULL                       -- 段首日没有可复权的历史
@@ -215,17 +237,23 @@ factors AS (
                 kind = 'split'
                 AND (
                     abs(ln(value)) < 0.15
-                    OR abs(ln((close / prev_close) / value)) < abs(ln(close / prev_close))
+                    OR abs(ln((close / prev_close) * value)) < abs(ln(close / prev_close))
                 )
             )
             OR (kind = 'dividend' AND value < prev_close)
         )
-),
-ev AS (
-    SELECT ticker, date, sum(ln(f)) AS log_f
-    FROM factors
-    GROUP BY ticker, date
 )
+SELECT
+    date,
+    ticker,
+    coalesce(product(value) FILTER (WHERE kind = 'split'), 1.0),
+    coalesce(sum(value) FILTER (WHERE kind = 'dividend'), 0.0)
+FROM actions
+GROUP BY date, ticker;
+
+DELETE FROM prices;
+
+INSERT INTO prices (date, ticker, open, high, low, close, adj_close, volume)
 SELECT
     p.date,
     p.ticker,
@@ -233,14 +261,15 @@ SELECT
     p.high,
     p.low,
     p.close,
-    p.close * exp(coalesce(sum(e.log_f) OVER (
+    p.close * exp(coalesce(sum(ln(p.close / (p.close * a.share_multiplier + a.cash_dividend))) OVER (
         PARTITION BY p.ticker ORDER BY p.date DESC
         ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
     ), 0)) AS adj_close,
     p.volume
-FROM px AS p
-LEFT JOIN ev AS e USING (ticker, date);
+FROM segment_prices AS p
+LEFT JOIN price_actions AS a USING (ticker, date);
 
+DROP TABLE segment_prices;
 DROP TABLE IF EXISTS clean_ohlcv;
 
 -- 5. 更新交易日历视图

@@ -34,9 +34,26 @@ class ICLoss(nn.Module):
         self.eps = eps
 
     def forward(self, scores: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        """计算一个交易日截面的负 Pearson IC
+
+        Args:
+            scores: 按证券排列的一维模型分数
+            targets: 同一顺序的一维目标收益率, 使用小数
+
+        Returns:
+            torch.Tensor: 无量纲标量, 样本不足两只或截面方差为零时为 0
+
+        Raises:
+            RuntimeError: 张量形状或设备不支持逐项运算
+
+        Example:
+            >>> scores = torch.tensor([1.0, 2.0, 3.0])
+            >>> round(ICLoss()(scores, scores).item(), 6)
+            -1.0
+        """
         if scores.numel() < 2:
             return scores.sum() * 0.0
         s = scores - scores.mean()
         t = targets - targets.mean()
-        denom = (s.pow(2).sum().sqrt() * t.pow(2).sum().sqrt()).clamp_min(self.eps)
+        denom = (torch.linalg.vector_norm(s) * torch.linalg.vector_norm(t)).clamp_min(self.eps)
         return -(s * t).sum() / denom

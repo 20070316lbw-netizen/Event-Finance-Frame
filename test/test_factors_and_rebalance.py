@@ -15,6 +15,7 @@ import yaml
 from event_finance_frame import (
     BacktestEngine,
     BacktestResult,
+    BacktestRunConfig,
     Broker,
     Clock,
     EventFinanceError,
@@ -484,3 +485,9 @@ def test_real_lab_duckdb_yaml_momentum_smoke(tmp_path: Path):
     assert len(res.events) >= 2
     assert log_out.is_file()
     assert "mom_blend" in log_out.read_text(encoding="utf-8")
+
+
+def test_default_python_config_loads_its_factor_bundle():
+    with _create_factor_backtest_db() as con:
+        result, _ = run_backtest_from_config(BacktestRunConfig(), connection=con, write_log=False)
+    assert result.n_days == 10

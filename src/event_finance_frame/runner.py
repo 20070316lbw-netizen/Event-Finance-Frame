@@ -232,7 +232,8 @@ class EqualWeightUniverseStrategy:
         self._last_rebalance: date | None = None
         self._journal: BacktestJournal | None = None
 
-    def attach_journal(self, journal: BacktestJournal) -> None:
+    def start_run(self, journal: BacktestJournal | None) -> None:
+        self._last_rebalance = None
         self._journal = journal
 
     def on_bar(self, pit: PITDataView, portfolio: Portfolio) -> list[Order]:
@@ -279,6 +280,7 @@ class FactorEqualWeightStrategy:
         min_trade_value: float = 0.0,
         allow_fractional: bool = True,
         cash_buffer: float = 0.0,
+        price_col: Literal["adj_close", "close"] | None = None,
     ) -> None:
         if isinstance(factor_bundle, FactorConfig):
             bundle = FactorBundleConfig(
@@ -291,6 +293,7 @@ class FactorEqualWeightStrategy:
 
         self._bundle = bundle
         self._broker = broker
+        self._price_col = price_col or broker.price_col or "adj_close"
         self._top_k = top_k
         self._rebalance_freq = rebalance_freq
         self._ascending = ascending
@@ -300,7 +303,8 @@ class FactorEqualWeightStrategy:
         self._last_rebalance: date | None = None
         self._journal: BacktestJournal | None = None
 
-    def attach_journal(self, journal: BacktestJournal) -> None:
+    def start_run(self, journal: BacktestJournal | None) -> None:
+        self._last_rebalance = None
         self._journal = journal
 
     def on_bar(self, pit: PITDataView, portfolio: Portfolio) -> list[Order]:
@@ -310,7 +314,7 @@ class FactorEqualWeightStrategy:
         panel = compute_factors_from_pit(
             pit,
             self._bundle.factors,
-            price_col=self._broker.price_col,
+            price_col=self._price_col,
         )
         if panel.empty:
             return []
@@ -320,7 +324,12 @@ class FactorEqualWeightStrategy:
             return []
 
         today_df = panel.xs(ts, level="date")
-        combined = combine_factor_scores(today_df, self._bundle)
+        groups: pd.Series | None = None
+        if self._bundle.neutralize == "sub_industry":
+            univ = pit.universe()
+            if not univ.empty:
+                groups = univ.set_index("ticker")["sub_industry"]
+        combined = combine_factor_scores(today_df, self._bundle, groups=groups)
         selected = select_top_k(combined, self._top_k, ascending=self._ascending)
         if not selected:
             return []
@@ -388,7 +397,7 @@ def _run_with_connection(
         min_commission=cfg.broker.min_commission,
         per_share_commission=cfg.broker.per_share_commission,
         slippage_bps=cfg.broker.slippage_bps,
-        price_col=cfg.data.price_col,
+        price_col="close" if cfg.data.price_col == "close" else None,
     )
     portfolio = Portfolio(initial_cash=cfg.portfolio.initial_cash)
 
@@ -410,6 +419,7 @@ def _run_with_connection(
             top_k=cfg.strategy.top_k,
             rebalance_freq=cfg.strategy.rebalance_freq,
             ascending=cfg.strategy.ascending,
+            price_col=cfg.data.price_col,
             min_trade_value=cfg.strategy.min_trade_value,
             allow_fractional=cfg.strategy.allow_fractional,
             cash_buffer=cfg.strategy.cash_buffer,
@@ -442,14 +452,18 @@ def run_backtest_from_config(
     """按回测 YAML (及可选覆盖的因子组合 YAML) 运行回测, 返回结果与绩效指标"""
     if isinstance(config, BacktestRunConfig):
         cfg = config
-        if factor_config_override is not None and cfg.strategy.name == "factor_equal_weight":
-            bundle = load_factor_bundle(factor_config_override)
+        if cfg.strategy.name == "factor_equal_weight" and (
+            factor_config_override is not None or cfg.strategy.factor_bundle is None
+        ):
+            ref = factor_config_override or cfg.strategy.factor_config
+            if ref is None:
+                raise ValueError("strategy.name='factor_equal_weight' 时必须指定 strategy.factor_config")
             cfg = replace(
                 cfg,
                 strategy=replace(
                     cfg.strategy,
-                    factor_config=str(factor_config_override),
-                    factor_bundle=bundle,
+                    factor_config=str(ref),
+                    factor_bundle=load_factor_bundle(ref),
                 ),
             )
     else:

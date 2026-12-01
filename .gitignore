@@ -25,3 +25,6 @@ data/companyfacts.zip
 
 # Backtest logs
 logs/
+
+# Local AI plugin state and run artifacts
+.eff_ai/

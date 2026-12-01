@@ -141,7 +141,7 @@ class Broker:
         min_commission: float = 0.0,
         per_share_commission: float = 0.0,
         slippage_bps: float = 0.0,
-        price_col: Literal["adj_close", "close"] = "adj_close",
+        price_col: Literal["adj_close", "close"] | None = None,
         allow_short: bool = False,
         allow_margin: bool = False,
     ) -> None:
@@ -163,7 +163,7 @@ class Broker:
                 f"slippage_bps 必须在 [0, 10000) 之间, 实际为 {slippage_bps!r}",
                 capability=cap,
             )
-        if price_col not in _VALID_PRICE_COLS:
+        if price_col is not None and price_col not in _VALID_PRICE_COLS:
             raise EventFinanceError(
                 BrokerErrorCode.INVALID_CONFIG,
                 f"price_col 只能是 'adj_close' 或 'close', 实际为 {price_col!r}",
@@ -180,7 +180,7 @@ class Broker:
         self._min_commission = float(min_commission)
         self._per_share_commission = float(per_share_commission)
         self._slippage_bps = float(slippage_bps)
-        self._price_col: Literal["adj_close", "close"] = price_col
+        self._price_col = price_col
         self._allow_short = allow_short
         self._allow_margin = allow_margin
 
@@ -201,8 +201,11 @@ class Broker:
         return self._slippage_bps
 
     @property
-    def price_col(self) -> Literal["adj_close", "close"]:
+    def price_col(self) -> Literal["adj_close", "close"] | None:
         return self._price_col
+
+    def execution_price_col(self, pit: PITDataView) -> Literal["adj_close", "close"]:
+        return self._price_col or ("close" if pit.has_price_actions else "adj_close")
 
     @property
     def allow_short(self) -> bool:
@@ -350,13 +353,14 @@ class Broker:
             return []
 
         unique_tickers = list(dict.fromkeys(o.ticker for o in order_list))
+        price_col = self.execution_price_col(pit)
         latest = pit.latest_prices(
             tickers=unique_tickers,
-            columns=[self._price_col],
+            columns=[price_col],
             universe_only=False,
         )
         prices: dict[str, float] = {}
-        for ticker, val in latest[self._price_col].items():
+        for ticker, val in latest[price_col].items():
             if pd.notna(val):
                 prices[str(ticker)] = float(val)
 

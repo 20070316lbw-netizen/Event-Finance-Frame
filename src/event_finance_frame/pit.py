@@ -1,6 +1,6 @@
 """Point-in-Time (时点隔离) 数据视图
 
-严格遵守 Design.md 时点规则:
+规则:
     - prices: date <= now
     - universe: snapshot_date <= now 的最新一期快照
     - fundamental_*: filed < now (次日可见), 常规报表 (10-K/10-Q/10-K/A/10-Q/A), 修订取最新 filed/accn
@@ -35,7 +35,7 @@ PRICE_COLUMNS: tuple[str, ...] = (
     "adj_close",
     "volume",
 )
-_VALID_PRICE_COLS = frozenset(PRICE_COLUMNS)
+_VALID_PRICE_COLS = frozenset((*PRICE_COLUMNS, "share_multiplier"))
 _VALID_RETURN_PRICE_COLS = frozenset({"adj_close", "close"})
 _VALID_FACT_KINDS = frozenset({"instant", "period"})
 
@@ -120,7 +120,11 @@ def _validate_price_columns(
 ) -> tuple[str, ...]:
     if columns is None:
         return PRICE_COLUMNS
-    if isinstance(columns, str) or not isinstance(columns, Sequence) or len(columns) == 0:
+    if (
+        isinstance(columns, str)
+        or not isinstance(columns, Sequence)
+        or len(columns) == 0
+    ):
         raise EventFinanceError(
             PITErrorCode.INVALID_ARGUMENT,
             "columns 必须是非空列名序列",
@@ -185,6 +189,8 @@ class PITDataView:
         self._conn = connection
         self._clock = clock
         self._has_market_calendar = self._table_exists("market_calendar")
+        self._has_price_actions = self._table_exists("price_actions")
+        self._has_universe = self._table_exists("universe")
 
     @property
     def now(self) -> date:
@@ -193,6 +199,46 @@ class PITDataView:
     @property
     def clock(self) -> Clock:
         return self._clock
+
+    @property
+    def has_price_actions(self) -> bool:
+        return self._has_price_actions
+
+    def price_actions(self, tickers: Sequence[str]) -> list[tuple[str, float, float]]:
+        """读取当前交易日持仓标的的拆股倍数和每旧股现金分红"""
+        if not self._has_price_actions or not tickers:
+            return []
+        return self._conn.execute(
+            """
+            SELECT ticker, share_multiplier, cash_dividend
+            FROM price_actions
+            WHERE date = ? AND ticker = ANY (?)
+            ORDER BY ticker
+            """,
+            [self.now, list(tickers)],
+        ).fetchall()
+
+    def exited_unpriced(self, tickers: Sequence[str]) -> tuple[str, ...]:
+        """查找已从可见快照调出且当日无行情的持仓"""
+        if not self._has_universe or not tickers:
+            return ()
+        rows = self._conn.execute(
+            """
+            SELECT ticker
+            FROM universe AS u
+            WHERE u.snapshot_date <= ? AND u.ticker = ANY (?)
+                AND NOT EXISTS (
+                    SELECT 1 FROM prices AS p WHERE p.date = ? AND p.ticker = u.ticker
+                )
+            GROUP BY ticker
+            HAVING max(u.snapshot_date) < (
+                SELECT max(snapshot_date) FROM universe WHERE snapshot_date <= ?
+            )
+            ORDER BY ticker
+            """,
+            [self.now, list(tickers), self.now, self.now],
+        ).fetchall()
+        return tuple(ticker for (ticker,) in rows)
 
     def _table_exists(self, table_name: str) -> bool:
         row = self._conn.execute(
@@ -290,6 +336,19 @@ class PITDataView:
 
         return "", []
 
+    def _price_projection(self, columns: Sequence[str]) -> tuple[str, str]:
+        with_actions = self._has_price_actions and "share_multiplier" in columns
+        action_join = (
+            "LEFT JOIN price_actions AS a ON a.date = p.date AND a.ticker = p.ticker"
+            if with_actions else ""
+        )
+        multiplier = "coalesce(a.share_multiplier, 1.0)" if with_actions else "1.0"
+        select = ", ".join(
+            f"{multiplier} AS share_multiplier" if col == "share_multiplier" else f"p.{col}"
+            for col in columns
+        )
+        return select, action_join
+
     def universe(self) -> pd.DataFrame:
         """返回截至 now 最新一期的成分股快照"""
         sql = """
@@ -334,7 +393,9 @@ class PITDataView:
         cap = "PITDataView.prices"
         cols = _validate_price_columns(columns, capability=cap)
         ticker_list = _normalize_str_filter(tickers, name="tickers", capability=cap)
-        use_universe = _resolve_universe_only(ticker_list, universe_only, capability=cap)
+        use_universe = _resolve_universe_only(
+            ticker_list, universe_only, capability=cap
+        )
 
         if lookback is not None and start is not None:
             raise EventFinanceError(
@@ -373,7 +434,7 @@ class PITDataView:
         scope_cte, scope_params = self._build_ticker_scope_cte(
             self.now, ticker_list, use_universe
         )
-        select_cols = ", ".join(f"p.{c}" for c in cols)
+        select_cols, action_join = self._price_projection(cols)
         with_sql = f"WITH {scope_cte}" if scope_cte else ""
         join_sql = "JOIN target_tickers AS t USING (ticker)" if scope_cte else ""
 
@@ -388,6 +449,7 @@ class PITDataView:
         SELECT p.date, p.ticker, {select_cols}
         FROM prices AS p
         {join_sql}
+        {action_join}
         WHERE {" AND ".join(where_clauses)}
         ORDER BY p.date, p.ticker
         """
@@ -405,7 +467,9 @@ class PITDataView:
         cap = "PITDataView.latest_prices"
         cols = _validate_price_columns(columns, capability=cap)
         ticker_list = _normalize_str_filter(tickers, name="tickers", capability=cap)
-        use_universe = _resolve_universe_only(ticker_list, universe_only, capability=cap)
+        use_universe = _resolve_universe_only(
+            ticker_list, universe_only, capability=cap
+        )
 
         if ticker_list == ():
             return pd.DataFrame(columns=list(cols), index=pd.Index([], name="ticker"))
@@ -413,7 +477,7 @@ class PITDataView:
         scope_cte, scope_params = self._build_ticker_scope_cte(
             self.now, ticker_list, use_universe
         )
-        select_cols = ", ".join(f"p.{c}" for c in cols)
+        select_cols, action_join = self._price_projection(cols)
         with_sql = f"WITH {scope_cte}" if scope_cte else ""
         join_sql = "JOIN target_tickers AS t USING (ticker)" if scope_cte else ""
 
@@ -422,6 +486,7 @@ class PITDataView:
         SELECT p.ticker, {select_cols}
         FROM prices AS p
         {join_sql}
+        {action_join}
         WHERE p.date = CAST(? AS DATE)
         ORDER BY p.ticker
         """
@@ -611,8 +676,12 @@ class PITDataView:
         if lookback is not None:
             _validate_positive_int(lookback, name="lookback", capability=capability)
 
-        ticker_list = _normalize_str_filter(tickers, name="tickers", capability=capability)
-        use_universe = _resolve_universe_only(ticker_list, universe_only, capability=capability)
+        ticker_list = _normalize_str_filter(
+            tickers, name="tickers", capability=capability
+        )
+        use_universe = _resolve_universe_only(
+            ticker_list, universe_only, capability=capability
+        )
         if ticker_list == ():
             return _empty_panel([out_col])
 
@@ -701,4 +770,325 @@ class PITDataView:
             price_col=price_col,
             universe_only=universe_only,
             capability="PITDataView.log_returns",
+        )
+
+    def _query_volatility(
+        self,
+        *,
+        n_periods: int,
+        min_periods: int,
+        annualize: bool,
+        price_col: Literal["adj_close", "close"] | None,
+        tickers: str | Sequence[str] | None,
+        lookback: int | None,
+        universe_only: bool | None,
+        out_col: str,
+        vol_sql_fn: Any,
+        capability: str,
+    ) -> pd.DataFrame:
+        if (
+            isinstance(n_periods, bool)
+            or not isinstance(n_periods, int)
+            or n_periods < min_periods
+        ):
+            raise EventFinanceError(
+                PITErrorCode.INVALID_ARGUMENT,
+                f"n_periods 必须是 >= {min_periods} 的整数, 实际为 {n_periods!r}",
+                capability=capability,
+            )
+        if not isinstance(annualize, bool):
+            raise EventFinanceError(
+                PITErrorCode.INVALID_ARGUMENT,
+                f"annualize 必须是 bool, 实际为 {type(annualize).__name__}",
+                capability=capability,
+            )
+        if price_col is not None and price_col not in _VALID_RETURN_PRICE_COLS:
+            raise EventFinanceError(
+                PITErrorCode.INVALID_ARGUMENT,
+                f"price_col 只能是 'adj_close' 或 'close', 实际为 {price_col!r}",
+                capability=capability,
+            )
+        if lookback is not None:
+            _validate_positive_int(lookback, name="lookback", capability=capability)
+
+        ticker_list = _normalize_str_filter(
+            tickers, name="tickers", capability=capability
+        )
+        use_universe = _resolve_universe_only(
+            ticker_list, universe_only, capability=capability
+        )
+        if ticker_list == ():
+            return _empty_panel([out_col])
+
+        out_start: date | None = None
+        if lookback is not None:
+            out_start = self._resolve_lookback_start(self.now, lookback)
+            if out_start is None:
+                return _empty_panel([out_col])
+
+        scope_cte, scope_params = self._build_ticker_scope_cte(
+            self.now, ticker_list, use_universe
+        )
+        with_prefix = f"{scope_cte}," if scope_cte else ""
+        join_sql = "JOIN target_tickers AS t USING (ticker)" if scope_cte else ""
+        out_filter = "WHERE date >= CAST(? AS DATE)" if out_start is not None else ""
+
+        sql, sql_params = vol_sql_fn(
+            with_prefix=with_prefix,
+            join_sql=join_sql,
+            out_filter=out_filter,
+            scope_params=scope_params,
+            out_start=out_start,
+        )
+        df = self._conn.execute(sql, sql_params).df()
+        return _to_panel(df, [out_col])
+
+    def realized_volatility(
+        self,
+        n_periods: int = 20,
+        *,
+        tickers: str | Sequence[str] | None = None,
+        lookback: int | None = None,
+        price_col: Literal["adj_close", "close"] = "adj_close",
+        annualize: bool = True,
+        universe_only: bool | None = None,
+    ) -> pd.DataFrame:
+        """查询截至 now 的 PIT 滚动已实现波动率面板 (对数收益率样本标准差)"""
+
+        def _build_sql(
+            *,
+            with_prefix: str,
+            join_sql: str,
+            out_filter: str,
+            scope_params: list[Any],
+            out_start: date | None,
+        ) -> tuple[str, list[Any]]:
+            price_expr = "p.close" if price_col == "close" else "p.adj_close"
+            scale_expr = "sqrt(252.0)" if annualize else "1.0"
+            sql = f"""
+            WITH {with_prefix}
+            px AS (
+                SELECT
+                    p.date,
+                    p.ticker,
+                    CASE WHEN {price_expr} > 0 THEN {price_expr} END AS price
+                FROM prices AS p
+                {join_sql}
+                WHERE p.date <= CAST(? AS DATE)
+            ),
+            ret AS (
+                SELECT
+                    date,
+                    ticker,
+                    ln(price) - ln(lag(price) OVER (PARTITION BY ticker ORDER BY date)) AS lr
+                FROM px
+            ),
+            vol AS (
+                SELECT
+                    date,
+                    ticker,
+                    CASE
+                        WHEN count(lr) OVER w = CAST(? AS BIGINT) THEN
+                            stddev_samp(lr) OVER w * {scale_expr}
+                    END AS realized_vol
+                FROM ret
+                WINDOW w AS (
+                    PARTITION BY ticker
+                    ORDER BY date
+                    ROWS BETWEEN CAST(? AS BIGINT) - 1 PRECEDING AND CURRENT ROW
+                )
+            )
+            SELECT date, ticker, realized_vol
+            FROM vol
+            {out_filter}
+            ORDER BY date, ticker
+            """
+            params: list[Any] = [*scope_params, self.now, n_periods, n_periods]
+            if out_start is not None:
+                params.append(out_start)
+            return sql, params
+
+        return self._query_volatility(
+            n_periods=n_periods,
+            min_periods=2,
+            annualize=annualize,
+            price_col=price_col,
+            tickers=tickers,
+            lookback=lookback,
+            universe_only=universe_only,
+            out_col="realized_vol",
+            vol_sql_fn=_build_sql,
+            capability="PITDataView.realized_volatility",
+        )
+
+    def downside_volatility(
+        self,
+        n_periods: int = 20,
+        *,
+        tickers: str | Sequence[str] | None = None,
+        lookback: int | None = None,
+        price_col: Literal["adj_close", "close"] = "adj_close",
+        annualize: bool = True,
+        universe_only: bool | None = None,
+    ) -> pd.DataFrame:
+        """查询截至 now 的 PIT 滚动下行波动率面板 (目标收益为 0 的半方差开方)"""
+
+        def _build_sql(
+            *,
+            with_prefix: str,
+            join_sql: str,
+            out_filter: str,
+            scope_params: list[Any],
+            out_start: date | None,
+        ) -> tuple[str, list[Any]]:
+            price_expr = "p.close" if price_col == "close" else "p.adj_close"
+            scale_expr = "sqrt(252.0)" if annualize else "1.0"
+            sql = f"""
+            WITH {with_prefix}
+            px AS (
+                SELECT
+                    p.date,
+                    p.ticker,
+                    CASE WHEN {price_expr} > 0 THEN {price_expr} END AS price
+                FROM prices AS p
+                {join_sql}
+                WHERE p.date <= CAST(? AS DATE)
+            ),
+            ret AS (
+                SELECT
+                    date,
+                    ticker,
+                    ln(price) - ln(lag(price) OVER (PARTITION BY ticker ORDER BY date)) AS lr
+                FROM px
+            ),
+            vol AS (
+                SELECT
+                    date,
+                    ticker,
+                    CASE
+                        WHEN count(lr) OVER w = CAST(? AS BIGINT) THEN
+                            sqrt(sum(CASE WHEN lr < 0 THEN lr * lr ELSE 0.0 END) OVER w / CAST(? AS DOUBLE)) * {scale_expr}
+                    END AS downside_vol
+                FROM ret
+                WINDOW w AS (
+                    PARTITION BY ticker
+                    ORDER BY date
+                    ROWS BETWEEN CAST(? AS BIGINT) - 1 PRECEDING AND CURRENT ROW
+                )
+            )
+            SELECT date, ticker, downside_vol
+            FROM vol
+            {out_filter}
+            ORDER BY date, ticker
+            """
+            params: list[Any] = [
+                *scope_params,
+                self.now,
+                n_periods,
+                n_periods,
+                n_periods,
+            ]
+            if out_start is not None:
+                params.append(out_start)
+            return sql, params
+
+        return self._query_volatility(
+            n_periods=n_periods,
+            min_periods=2,
+            annualize=annualize,
+            price_col=price_col,
+            tickers=tickers,
+            lookback=lookback,
+            universe_only=universe_only,
+            out_col="downside_vol",
+            vol_sql_fn=_build_sql,
+            capability="PITDataView.downside_volatility",
+        )
+
+    def parkinson_volatility(
+        self,
+        n_periods: int = 20,
+        *,
+        tickers: str | Sequence[str] | None = None,
+        lookback: int | None = None,
+        annualize: bool = True,
+        universe_only: bool | None = None,
+    ) -> pd.DataFrame:
+        """查询截至 now 的 PIT 滚动 Parkinson 日内极差波动率面板"""
+
+        def _build_sql(
+            *,
+            with_prefix: str,
+            join_sql: str,
+            out_filter: str,
+            scope_params: list[Any],
+            out_start: date | None,
+        ) -> tuple[str, list[Any]]:
+            scale_expr = "sqrt(252.0)" if annualize else "1.0"
+            sql = f"""
+            WITH {with_prefix}
+            hl AS (
+                SELECT
+                    p.date,
+                    p.ticker,
+                    CASE
+                        WHEN p.high > 0 AND p.low > 0 AND p.close > 0 THEN
+                            power(
+                                ln(
+                                    greatest(
+                                        p.high,
+                                        p.low,
+                                        p.close,
+                                        coalesce(CASE WHEN p.open > 0 THEN p.open END, p.close)
+                                    )
+                                    / least(
+                                        p.high,
+                                        p.low,
+                                        p.close,
+                                        coalesce(CASE WHEN p.open > 0 THEN p.open END, p.close)
+                                    )
+                                ),
+                                2
+                            )
+                    END AS hl_sq
+                FROM prices AS p
+                {join_sql}
+                WHERE p.date <= CAST(? AS DATE)
+            ),
+            vol AS (
+                SELECT
+                    date,
+                    ticker,
+                    CASE
+                        WHEN count(hl_sq) OVER w = CAST(? AS BIGINT) THEN
+                            sqrt(avg(hl_sq) OVER w / (4.0 * ln(2.0))) * {scale_expr}
+                    END AS parkinson_vol
+                FROM hl
+                WINDOW w AS (
+                    PARTITION BY ticker
+                    ORDER BY date
+                    ROWS BETWEEN CAST(? AS BIGINT) - 1 PRECEDING AND CURRENT ROW
+                )
+            )
+            SELECT date, ticker, parkinson_vol
+            FROM vol
+            {out_filter}
+            ORDER BY date, ticker
+            """
+            params: list[Any] = [*scope_params, self.now, n_periods, n_periods]
+            if out_start is not None:
+                params.append(out_start)
+            return sql, params
+
+        return self._query_volatility(
+            n_periods=n_periods,
+            min_periods=1,
+            annualize=annualize,
+            price_col=None,
+            tickers=tickers,
+            lookback=lookback,
+            universe_only=universe_only,
+            out_col="parkinson_vol",
+            vol_sql_fn=_build_sql,
+            capability="PITDataView.parkinson_volatility",
         )

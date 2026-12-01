@@ -1,0 +1,28 @@
+name: price_vol_multi
+description: 价量多因子组合 (风险调整动量 + 52周新高 + 低波 + 去彩票效应 + 流动性 + 量价相关, 分位排序加权)
+combine: rank_weighted
+factors:
+  - name: sharpe_mom_12_1
+    alias: sharpe_mom_12_1
+    weight: 0.3
+    params: {}
+  - name: high_52w
+    alias: high_52w
+    weight: 0.2
+    params: {}
+  - name: vol_60
+    alias: vol_60
+    weight: -0.2
+    params: {}
+  - name: max_ret_21
+    alias: max_ret_21
+    weight: -0.1
+    params: {}
+  - name: amihud_21
+    alias: amihud_21
+    weight: 0.1
+    params: {}
+  - name: pv_corr_20
+    alias: pv_corr_20
+    weight: -0.1
+    params: {}

@@ -104,6 +104,10 @@ class BacktestJournal:
     def events(self) -> tuple[RebalanceEvent, ...]:
         return tuple(self._events)
 
+    def reset(self) -> None:
+        self._events.clear()
+        self._pending = None
+
     def set_decision(self, decision: PendingDecision) -> None:
         """由策略在调仓日调用, 上报当期目标权重、选中标的与因子快照"""
         self._pending = decision
@@ -215,7 +219,7 @@ def _format_config_section(config: Any) -> list[str]:
 
     if data is not None:
         lines.append(
-            f"  数据源: {data.db_path} | 区间: {data.start_date or '最早'} -> {data.end_date or '最新'} | 价格口径: {data.price_col}"
+            f"  数据源: {data.db_path} | 区间: {data.start_date or '最早'} -> {data.end_date or '最新'} | 因子价格: {data.price_col}"
         )
     if strat is not None:
         lines.append(
@@ -257,6 +261,7 @@ def format_backtest_log(
         "",
         *_format_config_section(config),
         "[绩效摘要]",
+        f"  成交与盯市价格: {result.execution_price_col}",
         f"  回测区间: {metrics.start_date} -> {metrics.end_date} ({metrics.n_days} 个交易日)",
         f"  初始资金: {metrics.initial_cash:,.2f} -> 期末权益: {metrics.final_equity:,.2f}",
         f"  累计收益: {metrics.total_return:+.2%} | 年化收益 (CAGR): {metrics.cagr:+.2%}",
@@ -314,8 +319,9 @@ def format_backtest_log(
                     meta_parts.append(f"CIK:{ctx.cik}")
             meta_str = " | ".join(meta_parts) if meta_parts else "无成分元数据(已调出或库中缺失)"
 
+            side_label = "结算" if fill.order_id == "universe_exit_settlement" else str(fill.side)
             lines.append(
-                f"  [{fill.side:<4}] {fill.ticker:<8} 股数={fill.quantity:>10.4f} "
+                f"  [{side_label:<4}] {fill.ticker:<8} 股数={fill.quantity:>10.4f} "
                 f"(持仓 {qty_before:.4f} -> {qty_after:.4f}) | 目标权重={target_w:.2%}"
             )
             lines.append(

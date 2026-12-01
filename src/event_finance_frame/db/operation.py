@@ -7,11 +7,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 from loguru import logger
+
+
+@contextmanager
+def write_transaction(
+    connection: duckdb.DuckDBPyConnection, *, manage_transaction: bool = True
+) -> Iterator[None]:
+    """由当前写入操作开启事务, 或加入调用方的事务"""
+    if not manage_transaction:
+        yield
+        return
+
+    connection.begin()
+    try:
+        yield
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
 
 
 def get_duckdb(*, path: Path, read_only: bool = True) -> duckdb.DuckDBPyConnection:
@@ -60,6 +80,8 @@ def operation_sql(
     ddl: str,
     connection: duckdb.DuckDBPyConnection,
     df: pd.DataFrame | None = None,
+    *,
+    manage_transaction: bool = True,
 ) -> int:
     """在事务中执行建表语句和写入语句
 
@@ -67,9 +89,9 @@ def operation_sql(
         sql: 写入 SQL, 多条语句用分号分隔
             语句中的 df 指向同名参数, 不引用数据表时该参数为 None
         ddl: 建表 SQL, 表不存在时由此建表
-        connection: 可写 DuckDB 连接, 调用前不应有未结束的事务
-            本函数负责事务, 连接由调用方关闭
+        connection: 可写 DuckDB 连接, 由调用方关闭
         df: 供 sql 引用的 DataFrame, 默认 None
+        manage_transaction: 默认由本函数管理事务, 为 False 时使用调用方事务
 
     Returns:
         int: 最后一条语句返回的计数
@@ -95,18 +117,11 @@ def operation_sql(
         ...     )
         1
     """
-    connection.execute("BEGIN TRANSACTION")
-    try:
+    with write_transaction(connection, manage_transaction=manage_transaction):
         connection.execute(ddl)
 
         row = connection.execute(sql).fetchone()
         if row is None:
             raise ValueError("最后一条 SQL 没有返回写入数量")
 
-        written = int(row[0])
-        connection.execute("COMMIT")
-    except Exception:
-        connection.execute("ROLLBACK")
-        raise
-
-    return written
+        return int(row[0])

@@ -9,6 +9,7 @@ import pytest
 
 from event_finance_frame import (
     BacktestEngine,
+    BacktestJournal,
     Broker,
     BrokerErrorCode,
     Clock,
@@ -19,6 +20,7 @@ from event_finance_frame import (
     PITDataView,
     Portfolio,
     PortfolioErrorCode,
+    evaluate_backtest,
     get_duckdb,
 )
 from event_finance_frame.calendar import load_calendar
@@ -394,3 +396,97 @@ def test_real_lab_duckdb_buy_and_hold_smoke():
         assert not res.equity_curve.empty
         assert port.quantity_of("AAPL") == 100.0
         _assert_accounting_identity(port)
+
+
+def test_replaying_engine_starts_with_a_fresh_ledger_and_values_rebalances_at_today_close():
+    with _create_m4_db() as con:
+        clock = Clock.from_duckdb(con)
+        portfolio = Portfolio(1000)
+        engine = BacktestEngine(
+            clock=clock, pit=PITDataView(con, clock), broker=Broker(), portfolio=portfolio
+        )
+        journal = BacktestJournal()
+
+        def buy_then_sell(pit, _):
+            if pit.now == date(2024, 1, 2):
+                return [Order.buy("AAA", 5)]
+            if pit.now == date(2024, 1, 3):
+                return [Order.sell("AAA", 5)]
+            return []
+
+        first = engine.run(buy_then_sell, journal=journal)
+        second = engine.run(buy_then_sell, reset_clock=True, journal=journal)
+
+        for result in (first, second):
+            assert result.n_days == len(result.equity_curve) == 4
+            assert len(result.fills) == len(result.events) == 2
+            assert result.final_equity == pytest.approx(1050)
+            exit_event = result.events[1]
+            assert exit_event.equity_before == exit_event.snapshot_after.equity == 1050
+        assert first.portfolio is portfolio
+        assert second.portfolio is not first.portfolio
+        assert first.equity_curve.equals(second.equity_curve)
+
+
+def test_drawdown_includes_first_day_transaction_cost():
+    with _create_m4_db() as con:
+        con.execute("UPDATE prices SET adj_close = 100 WHERE ticker = 'AAA'")
+        clock = Clock.from_duckdb(con)
+        engine = BacktestEngine(
+            clock=clock,
+            pit=PITDataView(con, clock),
+            broker=Broker(min_commission=10),
+            portfolio=Portfolio(1000),
+        )
+        result = engine.run(
+            lambda pit, _: [Order.buy("AAA", 1)] if pit.now == clock.start_date else []
+        )
+        metrics = evaluate_backtest(result)
+        assert metrics.total_return == pytest.approx(-0.01)
+        assert metrics.max_drawdown == pytest.approx(-0.01)
+
+
+def test_engine_trades_real_shares_and_books_split_and_dividend_before_close():
+    with _create_m4_db() as con:
+        con.execute("""
+            CREATE TABLE price_actions (date DATE, ticker VARCHAR, share_multiplier DOUBLE, cash_dividend DOUBLE);
+            INSERT INTO price_actions VALUES ('2024-01-03', 'AAA', 2, 0), ('2024-01-04', 'AAA', 1, 2);
+            UPDATE prices SET adj_close = 48, close = CASE date
+                WHEN DATE '2024-01-02' THEN 100 WHEN DATE '2024-01-03' THEN 50 ELSE 48 END
+            WHERE ticker = 'AAA';
+        """)
+        clock = Clock.from_duckdb(con)
+        portfolio = Portfolio(1000)
+        engine = BacktestEngine(
+            clock=clock, pit=PITDataView(con, clock), broker=Broker(), portfolio=portfolio
+        )
+        result = engine.run(
+            lambda pit, _: [Order.buy("AAA", 1)] if pit.now == clock.start_date else []
+        )
+        assert result.execution_price_col == "close"
+        assert result.fills.iloc[0]["fill_price"] == 100
+        assert portfolio.quantity_of("AAA") == 2
+        assert result.equity_curve["cash"].to_list() == [900, 900, 904, 904]
+        assert result.equity_curve["equity"].to_list() == [1000] * 4
+        _assert_accounting_identity(portfolio)
+
+
+def test_engine_settles_unpriced_exits_without_closing_suspended_members():
+    with _create_m4_db() as con:
+        con.execute("DELETE FROM prices WHERE ticker = 'CCC' AND date >= '2024-01-04'")
+        clock = Clock.from_duckdb(con)
+        portfolio = Portfolio(1000)
+        engine = BacktestEngine(
+            clock=clock, pit=PITDataView(con, clock), broker=Broker(), portfolio=portfolio
+        )
+        result = engine.run(
+            lambda pit, _: [Order.buy("CCC", 10), Order.buy("BBB", 1)]
+            if pit.now == clock.start_date else []
+        )
+        settlement = result.fills.iloc[-1]
+        assert settlement["date"].date() == date(2024, 1, 4)
+        assert settlement["ticker"] == "CCC"
+        assert settlement["net_cash_flow"] == 220
+        assert settlement["order_id"] == "universe_exit_settlement"
+        assert set(portfolio.positions) == {"BBB"}
+        _assert_accounting_identity(portfolio)

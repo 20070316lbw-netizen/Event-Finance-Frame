@@ -24,7 +24,7 @@ import duckdb
 from loguru import logger
 
 from event_finance_frame.config import INSERT, REUSED_TICKERS, STOCKS_CSV_DIR
-from event_finance_frame.db.operation import read_sql
+from event_finance_frame.db.operation import read_sql, write_transaction
 
 __all__ = [
     "DEFAULT_GAP_DAYS",
@@ -57,16 +57,18 @@ def load_prices_from_csv(
     csv_dir: Path = STOCKS_CSV_DIR,
     gap_days: int = DEFAULT_GAP_DAYS,
     reused_path: Path | None = REUSED_TICKERS,
+    manage_transaction: bool = True,
 ) -> int:
     """从 Dolt CSV 一步写入 ticker_segment, prices, calendar (先清空再写入)
 
     同时在当前连接上设置会话变量 stocks_csv_dir, 供后续 universe.sql 读取 symbol.csv
 
     Args:
-        connection: 可写的 lab 库连接, 调用前不应有未结束的事务
+        connection: 可写的 lab 库连接
         csv_dir: Dolt 导出的 CSV 目录, 默认 config.STOCKS_CSV_DIR (data/stocks_csv)
         gap_days: 切段阈值, 前后两条行情的交易日序号之差大于该值时切开, 默认 120
         reused_path: 被切段的代码名单输出路径, None 表示不导出
+        manage_transaction: 默认由本函数管理事务, 为 False 时使用调用方事务
 
     Returns:
         int: 写入 prices 的行数
@@ -86,16 +88,11 @@ def load_prices_from_csv(
 
     logger.info(f"开始执行 Dolt CSV 一体流水线: {resolved_dir}")
     pipeline_sql = read_sql(PIPELINE_SQL)
-    connection.execute("BEGIN TRANSACTION")
-    try:
+    with write_transaction(connection, manage_transaction=manage_transaction):
         row = connection.execute(pipeline_sql).fetchone()
         if row is None:
             raise ValueError("dolt_prices_pipeline.sql 未返回写入行数")
         written = int(row[0])
-        connection.execute("COMMIT")
-    except Exception:
-        connection.execute("ROLLBACK")
-        raise
 
     n_segments = connection.execute("SELECT count(*) FROM ticker_segment").fetchone()[0]
     n_reused = connection.execute(

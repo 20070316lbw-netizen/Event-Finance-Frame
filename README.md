@@ -9,22 +9,27 @@
 
 ## 核心特性
 
-- **严格时点（PIT）隔离**：
+- **PIT**：
   - 行情在交易日 $T$ 收盘时可见 `date <= T`；
   - SEC 财报按申报日 `filed < T` 过滤（次日生效），同一报告期被修订时自动取最新可见版本；
   - 成分股采用 `snapshot_date <= T` 的最新标普 500 历史快照，尽量避免幸存者偏差。
 - **单 SQL 一体化 Dolt CSV 管道**：直接读取 Dolt 导出的 `data/stocks_csv/*.csv` 写入 `lab.duckdb`（无需中间库），一次完成坏价过滤、全市场零成交休市日剔除、代码复用切段（`{symbol}~{YYYYMMDD}`）、幽灵重复拆股校验与全收益复权。
-- **DuckDB PIT 表宏**：内置 `pit_fundamentals(as_of_date, n_reports := 5)` 与 `pit_fundamentals_by_ticker(target_ticker, as_of_date, n_reports := 5)`，毫秒级获取任意截止日可见的最近 $N$ 期常规财报（`10-K`/`10-Q` 及其修订版）。
+- **DuckDB PIT 表宏**：内置 `pit_fundamentals(as_of_date, n_reports := 5)` 与 `pit_fundamentals_by_ticker(target_ticker, as_of_date, n_reports := 5)`，获取任意截止日可见的最近 $N$ 期常规财报（`10-K`/`10-Q` 及其修订版）。
 - **市场日历与联结视图**：生成连续自然日表 `market_calendar`（`date`, `weekday`, `is_open`）并与 `prices` 联结为 `prices_calendar` 视图。
 - **交易日历与单调时钟（M2）**：`TradingCalendar` 与 `Clock` 支持从 DuckDB 构建交易日序列、按交易日步进 `step()`、按策略跳转 `seek()`（默认禁止时间倒退）以及区间迭代。
 - **PIT 时点隔离视图（M3）**：`PITDataView` 绑定到 `Clock`，统一暴露截至 `clock.now` 的成分快照、行情面板、最新截面行情、PIT 基本面（含修订去重）与历史收益率，杜绝未来数据与标签宏泄漏。
 - **回测撮合与组合记账（M4）**：`Broker`、`Portfolio` 与 `BacktestEngine` 串联完整日频回测闭环，支持收盘价撮合、比例/每股/最低手续费与滑点、先卖后买原子调仓、加权成本与每日盯市净值流水。
+
+- 新建库记录拆股和现金分红, 默认按原始收盘价成交和盯市, 在生效日收盘决策前更新持股数和现金
+- 回测配置中的 `data.price_col` 决定因子取价, 已有库可通过重新建库生成公司行动数据
+- 标的从可见成分快照调出且当日无报价时, 持仓按最后可见价格估算现金结算
 
 ## 数据库核心对象（`data/lab.duckdb`）
 
 | 类别 | 名称 | 说明 |
 |---|---|---|
 | 表 | `prices` | 切段并全收益复权后的日频 OHLCV 行情 |
+| 表 | `price_actions` | 生效日拆股倍数及每旧股现金分红 |
 | 表 | `ticker_segment` | 代码复用切段映射（超过 120 交易日空档自动切段） |
 | 表 | `market_calendar` | 连续自然日历（日期、星期几、是否开盘） |
 | 表 | `universe` | 标普 500 历史成分快照与 CIK/行业元数据 |

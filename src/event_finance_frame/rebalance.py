@@ -205,13 +205,14 @@ def rebalance_to_weights(
     if not all_tickers:
         return []
 
+    price_col = broker.execution_price_col(pit)
     latest = pit.latest_prices(
         tickers=all_tickers,
-        columns=[broker.price_col],
+        columns=[price_col],
         universe_only=False,
     )
     tradable_prices: dict[str, float] = {}
-    for ticker, val in latest[broker.price_col].items():
+    for ticker, val in latest[price_col].items():
         if pd.notna(val) and _is_finite_real(float(val)) and float(val) > 0:
             tradable_prices[str(ticker)] = float(val)
 

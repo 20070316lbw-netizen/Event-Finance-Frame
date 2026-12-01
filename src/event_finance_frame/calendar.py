@@ -104,13 +104,15 @@ def load_calendar(
     *,
     start: date | str | None = None,
     end: date | str | None = None,
+    manage_transaction: bool = True,
 ) -> int:
     """从 prices 提取开盘日, 写入 market_calendar 表并更新 prices_calendar 视图
 
     Args:
-        connection: 可写的 lab 库连接, 调用前不应有未结束的事务
+        connection: 可写的 lab 库连接
         start: 起始日期, 默认取 prices 最小日期
         end: 结束日期, 默认取 prices 最大日期
+        manage_transaction: 默认由本函数管理事务, 为 False 时使用调用方事务
 
     Returns:
         int: 写入 market_calendar 的自然日行数
@@ -129,6 +131,7 @@ def load_calendar(
         read_sql(DDL / "market_calendar.sql"),
         connection,
         df,
+        manage_transaction=manage_transaction,
     )
     connection.execute(read_sql(VIEW / "prices_calendar.sql"))
     n_open = int(df["is_open"].sum()) if not df.empty else 0  # 算开盘天数

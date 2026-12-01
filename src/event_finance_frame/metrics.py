@@ -40,7 +40,32 @@ def evaluate_backtest(
     risk_free_rate: float = 0.0,
     trading_days_per_year: int = 252,
 ) -> PerformanceMetrics:
-    """根据 BacktestResult 计算年化收益、波动率、夏普比率、最大回撤与换手率"""
+    """根据回测结果计算绩效, 首个交易日从初始资金计收益和回撤
+
+    Args:
+        result: 回测结果, equity_curve 按 date 索引, equity 为以行情币种计的每日权益
+        risk_free_rate: 年化无风险利率, 默认 0
+        trading_days_per_year: 每年交易日数, 默认 252
+
+    Returns:
+        PerformanceMetrics: 含年化收益、波动率、夏普比率、最大回撤及成交统计
+        收益率以小数表示, 回撤为非正数, 收益观测少于两天时波动率和夏普为 0
+
+    Raises:
+        ValueError: 年交易日数小于 1 或无风险利率不是有限实数
+
+    Example:
+        >>> import pandas as pd
+        >>> from event_finance_frame.portfolio import Portfolio
+        >>> day = date(2024, 1, 2)
+        >>> equity = pd.DataFrame(
+        ...     {"equity": [990.0], "total_commission": [10.0], "total_slippage": [0.0]},
+        ...     index=pd.DatetimeIndex([day], name="date"),
+        ... )
+        >>> result = BacktestResult(day, day, 1, Portfolio(1000), equity, pd.DataFrame(), 990.0, -0.01)
+        >>> round(evaluate_backtest(result).max_drawdown, 2)
+        -0.01
+    """
     if isinstance(trading_days_per_year, bool) or not isinstance(trading_days_per_year, int) or trading_days_per_year < 1:
         raise ValueError(f"trading_days_per_year 必须是 >= 1 的整数, 实际为 {trading_days_per_year!r}")
     if isinstance(risk_free_rate, bool) or not isinstance(risk_free_rate, (int, float)) or not math.isfinite(risk_free_rate):
@@ -73,11 +98,12 @@ def evaluate_backtest(
 
     equity = curve["equity"].astype("float64")
     n_days = len(equity)
-    daily_ret = equity.pct_change().dropna()
+    previous_equity = equity.shift(fill_value=initial_cash)
+    daily_ret = (equity / previous_equity.where(previous_equity > 0.0) - 1.0).dropna()
 
-    if n_days > 1 and initial_cash > 0:
+    if initial_cash > 0:
         if final_equity > 0:
-            cagr = (final_equity / initial_cash) ** (trading_days_per_year / (n_days - 1)) - 1.0
+            cagr = (final_equity / initial_cash) ** (trading_days_per_year / n_days) - 1.0
         else:
             cagr = -1.0
     else:
@@ -92,7 +118,7 @@ def evaluate_backtest(
         ann_vol = 0.0
         sharpe = 0.0
 
-    running_max = equity.cummax()
+    running_max = equity.cummax().clip(lower=initial_cash)
     drawdown = equity / running_max - 1.0
     max_drawdown = float(drawdown.min())
 

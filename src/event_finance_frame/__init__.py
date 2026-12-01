@@ -39,6 +39,7 @@ from event_finance_frame.error import (
 from event_finance_frame.factors import (
     FactorBundleConfig,
     FactorConfig,
+    FundamentalInput,
     combine_factor_scores,
     compute_factors_from_pit,
     discover_factors,
@@ -47,6 +48,7 @@ from event_finance_frame.factors import (
     list_factors,
     load_factor_bundle,
     resolve_factor_config_path,
+    validate_fundamental_input,
 )
 from event_finance_frame.journal import (
     BacktestJournal,
@@ -100,6 +102,7 @@ __all__ = [
     "FactorEqualWeightStrategy",
     "FactorErrorCode",
     "Fill",
+    "FundamentalInput",
     "MethodSpec",
     "Order",
     "OrderSide",
@@ -158,6 +161,7 @@ __all__ = [
     "run_backtest_from_config",
     "runner",
     "select_top_k",
+    "validate_fundamental_input",
     "validate_panel_index",
     "write_backtest_log",
 ]

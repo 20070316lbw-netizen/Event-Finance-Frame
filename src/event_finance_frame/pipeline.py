@@ -29,10 +29,16 @@ from event_finance_frame.config import (
     SP500_DIR,
     STOCKS_CSV_DIR,
 )
-from event_finance_frame.db.operation import get_duckdb, operation_sql, read_sql
+from event_finance_frame.db.operation import (
+    get_duckdb,
+    operation_sql,
+    read_sql,
+    write_transaction,
+)
 from event_finance_frame.sources.fundamental import load_fundamentals_from_zip
 from event_finance_frame.sources.raw_prices import (
     DEFAULT_GAP_DAYS,
+    export_reused_tickers,
     load_prices_from_csv,
 )
 from event_finance_frame.sources.sp500_history import build_universe_frame
@@ -49,7 +55,7 @@ def build_lab(
     gap_days: int = DEFAULT_GAP_DAYS,
     reused_path: Path | None = REUSED_TICKERS,
 ) -> dict[str, int]:
-    """一次调用建好 lab.duckdb 的全部核心表 (prices, ticker_segment, universe, fundamentals, calendar)
+    """在同一事务内构建行情、公司行动、成分、基本面与交易日历
 
     Args:
         db_path: 目标库, 默认 config.DB_STORAGE (data/lab.duckdb)
@@ -63,32 +69,45 @@ def build_lab(
         dict[str, int]: 各表写入行数
     """
     with get_duckdb(path=db_path, read_only=False) as connection:
-        n_prices = load_prices_from_csv(
-            connection, csv_dir=csv_dir, gap_days=gap_days, reused_path=reused_path
-        )
-        n_calendar = load_calendar(connection)
-        connection.execute(read_sql(MACRO / "returns.sql"))
+        with write_transaction(connection):
+            n_prices = load_prices_from_csv(
+                connection,
+                csv_dir=csv_dir,
+                gap_days=gap_days,
+                reused_path=None,
+                manage_transaction=False,
+            )
+            n_calendar = load_calendar(connection, manage_transaction=False)
+            connection.execute(read_sql(MACRO / "returns.sql"))
+            connection.execute(read_sql(MACRO / "volatility.sql"))
 
-        start = connection.execute("SELECT min(date) FROM prices").fetchone()[0]
-        df = build_universe_frame(sp500_dir, start=start)
-        n_universe = operation_sql(
-            read_sql(INSERT / "universe.sql"),
-            read_sql(DDL / "universe.sql"),
-            connection,
-            df,
-        )
-        logger.info(f"universe 写入 {n_universe} 行")
+            start = connection.execute("SELECT min(date) FROM prices").fetchone()[0]
+            df = build_universe_frame(sp500_dir, start=start)
+            n_universe = operation_sql(
+                read_sql(INSERT / "universe.sql"),
+                read_sql(DDL / "universe.sql"),
+                connection,
+                df,
+                manage_transaction=False,
+            )
+            logger.info(f"universe 写入 {n_universe} 行")
 
-        counts: dict[str, int] = {
-            "prices": n_prices,
-            "market_calendar": n_calendar,
-            "universe": n_universe,
-        }
-        if facts_zip is not None:
-            counts.update(load_fundamentals_from_zip(connection, zip_path=facts_zip))
-            connection.execute(read_sql(MACRO / "pit_fundamentals.sql"))
+            counts = {
+                "prices": n_prices,
+                "market_calendar": n_calendar,
+                "universe": n_universe,
+            }
+            if facts_zip is not None:
+                counts.update(
+                    load_fundamentals_from_zip(
+                        connection, zip_path=facts_zip, manage_transaction=False
+                    )
+                )
+                connection.execute(read_sql(MACRO / "pit_fundamentals.sql"))
 
         connection.execute("CHECKPOINT")
+        if reused_path is not None:
+            export_reused_tickers(connection, reused_path)
 
     return counts
 

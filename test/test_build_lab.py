@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 from event_finance_frame.pipeline import build_lab
+from event_finance_frame.sources.raw_prices import load_prices_from_csv
 from event_finance_frame.sources.sp500_history import (
     CIK_PLACEHOLDER,
     HISTORY_FILE,
@@ -294,7 +295,14 @@ def test_build_lab_segments_adjustments_and_universe(tmp_path: Path):
                 "SELECT function_name FROM duckdb_functions() WHERE function_type = 'table_macro'"
             ).fetchall()
         }
-        assert {"pit_historical_return", "pit_log_return", "label_forward_return"} <= macros
+        assert {
+            "pit_historical_return",
+            "pit_log_return",
+            "label_forward_return",
+            "pit_realized_volatility",
+            "pit_downside_volatility",
+            "pit_parkinson_volatility",
+        } <= macros
         assert conn.execute(
             "SELECT max(date)::VARCHAR FROM pit_historical_return(DATE '2020-01-06', n_periods := 1)"
         ).fetchone() == ("2020-01-06",)
@@ -328,3 +336,42 @@ def test_build_lab_segments_adjustments_and_universe(tmp_path: Path):
         reused_path=reused_csv,
     )
     assert counts_again == counts
+
+    bars = pd.read_csv(csv_dir / "ohlcv.csv")
+    bars["volume"] = bars["volume"].astype("Int64")
+    bars.loc[bars["act_symbol"] == "AAA", "close"] = 90.0
+    bars.to_csv(csv_dir / "ohlcv.csv", index=False)
+    with pytest.raises(FileNotFoundError):
+        build_lab(
+            db_path=lab_db,
+            csv_dir=csv_dir,
+            sp500_dir=sp500_dir,
+            facts_zip=tmp_path / "missing.zip",
+            gap_days=3,
+            reused_path=reused_csv,
+        )
+    with duckdb.connect(str(lab_db), read_only=True) as con:
+        assert con.execute(
+            "SELECT close FROM prices WHERE ticker = 'AAA' AND date = '2020-01-01'"
+        ).fetchone() == (100.0,)
+
+
+def test_apple_dividend_uses_pre_split_share_basis(tmp_path):
+    _create_stocks_csv_dir(tmp_path)
+    (tmp_path / "ohlcv.csv").write_text(
+        "date,act_symbol,open,high,low,close,volume\n"
+        "2012-08-08,AAPL,620,621,618,619.86,1000\n"
+        "2012-08-09,AAPL,620,622,619,620.73,1000\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "dividend.csv").write_text(
+        "act_symbol,ex_date,amount\nAAPL,2012-08-09,0.37857\n",
+        encoding="utf-8",
+    )
+    with duckdb.connect(":memory:") as con:
+        load_prices_from_csv(con, csv_dir=tmp_path, reused_path=None)
+        assert con.execute("SELECT cash_dividend FROM price_actions").fetchone() == (2.65,)
+        (before,), (after,) = con.execute(
+            "SELECT adj_close FROM prices ORDER BY date"
+        ).fetchall()
+    assert after / before == pytest.approx((620.73 + 2.65) / 619.86)

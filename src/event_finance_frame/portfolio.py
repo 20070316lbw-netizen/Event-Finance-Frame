@@ -162,6 +162,40 @@ class Portfolio:
         pos = self._positions.get(ticker)
         return pos.quantity if pos is not None else 0.0
 
+    def _apply_price_action(
+        self, ticker: str, share_multiplier: float, cash_dividend: float
+    ) -> None:
+        position = self._positions[ticker]
+        dividend_income = position.quantity * cash_dividend
+        self._cash += dividend_income
+        self._realized_pnl += dividend_income
+        self._positions[ticker] = Position(
+            ticker,
+            position.quantity * share_multiplier,
+            position.avg_cost / share_multiplier,
+        )
+        self._last_prices[ticker] /= share_multiplier
+
+    def _settle_universe_exit(self, ticker: str, as_of_date: date) -> Fill:
+        position = self._positions[ticker]
+        price = self._last_prices[ticker]
+        cash_flow = position.quantity * price
+        fill = Fill(
+            date=as_of_date,
+            ticker=ticker,
+            side=OrderSide.SELL if position.quantity > 0 else OrderSide.BUY,
+            quantity=abs(position.quantity),
+            market_price=price,
+            fill_price=price,
+            gross_amount=abs(cash_flow),
+            commission=0.0,
+            slippage_cost=0.0,
+            net_cash_flow=cash_flow,
+            order_id="universe_exit_settlement",
+        )
+        self.apply_fill(fill)
+        return fill
+
     def apply_fill(self, fill: Fill) -> None:
         """将一笔成交回报过账到现金与持仓 (校验失败时保持原状态不变)"""
         cap = "Portfolio.apply_fill"
@@ -307,13 +341,14 @@ class Portfolio:
         self,
         pit: PITDataView,
         *,
-        price_col: Literal["adj_close", "close"] = "adj_close",
+        price_col: Literal["adj_close", "close"] | None = None,
         strict_prices: bool = False,
     ) -> PortfolioSnapshot:
         """基于 PITDataView 获取当前持仓收盘价并盯市"""
         if not self._positions:
             return self.mark_to_market(pit.now, {}, strict_prices=strict_prices)
 
+        price_col = price_col or ("close" if pit.has_price_actions else "adj_close")
         latest = pit.latest_prices(
             tickers=list(self._positions.keys()),
             columns=[price_col],

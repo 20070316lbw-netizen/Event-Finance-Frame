@@ -15,7 +15,7 @@ import pandas as pd
 from loguru import logger
 
 from event_finance_frame.config import COMPANY_FACTS_ZIP, DDL, INSERT
-from event_finance_frame.db.operation import read_sql
+from event_finance_frame.db.operation import read_sql, write_transaction
 from event_finance_frame.sources.sp500_history import CIK_PLACEHOLDER
 
 __all__ = [
@@ -212,16 +212,18 @@ def load_fundamentals_from_zip(
     zip_path: Path = COMPANY_FACTS_ZIP,
     ciks: Iterable[str] | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    manage_transaction: bool = True,
 ) -> dict[str, int]:
     """分批从 companyfacts.zip 解析并写入 fundamental_instant 与 fundamental_period
 
     重复执行结果不变 (先清空再写入), 自动跳过压缩包中缺失的 CIK、非法日期/数值与主键重复行
 
     Args:
-        connection: 可写的 lab 库连接, 调用前不应有未结束的事务
+        connection: 可写的 lab 库连接
         zip_path: companyfacts.zip 路径, 默认 config.COMPANY_FACTS_ZIP
         ciks: 要入库的 10 位 CIK 列表; None 时自动从 universe 表取全部非占位 CIK
         batch_size: 每批解析并写入的 CIK 数量, 默认 50, 控制内存峰值
+        manage_transaction: 默认由本函数管理事务, 为 False 时使用调用方事务
 
     Returns:
         dict[str, int]: 两张表的最终行数, 键为 fundamental_instant, fundamental_period
@@ -265,8 +267,7 @@ def load_fundamentals_from_zip(
         logger.info(
             f"开始分批写入基本面: {len(present)} 个 CIK (batch_size={batch_size}, 来源 {zip_path.name})"
         )
-        connection.execute("BEGIN TRANSACTION")
-        try:
+        with write_transaction(connection, manage_transaction=manage_transaction):
             connection.execute(instant_ddl)
             connection.execute(period_ddl)
             connection.execute("DELETE FROM fundamental_instant")
@@ -290,10 +291,6 @@ def load_fundamentals_from_zip(
             n_period = int(
                 connection.execute("SELECT count(*) FROM fundamental_period").fetchone()[0]
             )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
 
     logger.info(
         f"基本面写入完成: fundamental_instant {n_instant:,} 行, fundamental_period {n_period:,} 行"
