@@ -96,9 +96,48 @@ def _create_stocks_csv_dir(csv_dir: Path) -> None:
 
     pd.DataFrame(
         [
-            ("AAA", "Alpha Corp", "NASDAQ", None, 0, 100, 0, None, None, "AAA", 0, "2020-01-07"),
-            ("BBB", "Beta New Inc", "NYSE", None, 0, 100, 0, None, None, "BBB", 0, "2020-01-14"),
-            ("OLD", "Old Co", "NYSE", None, 0, 100, 0, None, None, "OLD", 0, "2020-01-02"),
+            (
+                "AAA",
+                "Alpha Corp",
+                "NASDAQ",
+                None,
+                0,
+                100,
+                0,
+                None,
+                None,
+                "AAA",
+                0,
+                "2020-01-07",
+            ),
+            (
+                "BBB",
+                "Beta New Inc",
+                "NYSE",
+                None,
+                0,
+                100,
+                0,
+                None,
+                None,
+                "BBB",
+                0,
+                "2020-01-14",
+            ),
+            (
+                "OLD",
+                "Old Co",
+                "NYSE",
+                None,
+                0,
+                100,
+                0,
+                None,
+                None,
+                "OLD",
+                0,
+                "2020-01-02",
+            ),
         ],
         columns=[
             "act_symbol",
@@ -370,7 +409,9 @@ def test_apple_dividend_uses_pre_split_share_basis(tmp_path):
     )
     with duckdb.connect(":memory:") as con:
         load_prices_from_csv(con, csv_dir=tmp_path, reused_path=None)
-        assert con.execute("SELECT cash_dividend FROM price_actions").fetchone() == (2.65,)
+        assert con.execute("SELECT cash_dividend FROM price_actions").fetchone() == (
+            2.65,
+        )
         (before,), (after,) = con.execute(
             "SELECT adj_close FROM prices ORDER BY date"
         ).fetchall()
