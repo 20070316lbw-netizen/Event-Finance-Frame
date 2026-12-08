@@ -81,7 +81,7 @@ def read_sp500_membership(path: Path, start: date | str | None = None) -> pd.Dat
     Args:
         path: sp500_history.csv 路径
         start: 起始日期; 保留 start 当天仍然有效的那个快照 (即 <= start 的最后一个)
-            以及之后的所有快照. None 表示全部保留
+            以及之后的所有快照, None 表示全部保留
 
     Returns:
         pd.DataFrame: 列 snapshot_date (datetime64), symbol (str)

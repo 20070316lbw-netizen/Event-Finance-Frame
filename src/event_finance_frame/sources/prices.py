@@ -276,6 +276,7 @@ def _clean_single(
 
     numeric = [*_NUMERIC_COLUMNS, *extra]
     df[numeric] = df[numeric].apply(pd.to_numeric, errors="coerce")
+    df["volume"] = df["volume"].where(df["volume"].mod(1).eq(0)).astype("Int64")
 
     before = len(df)
     df = df.dropna(subset=["close"])
@@ -288,7 +289,19 @@ def _clean_single(
 
 def _empty_frame(actions: bool) -> pd.DataFrame:
     extra = list(_ACTION_COLUMNS.values()) if actions else []
-    return to_date_ticker_frame(df=pd.DataFrame(columns=[*_OUTPUT_COLUMNS, *extra]))
+    dtypes: dict[str, str] = {
+        "date": "datetime64[ns]",
+        "ticker": "string",
+        "open": "float64",
+        "high": "float64",
+        "low": "float64",
+        "close": "float64",
+        "adj_close": "float64",
+        "volume": "Int64",
+        **dict.fromkeys(extra, "float64"),
+    }
+    empty = pd.DataFrame({col: pd.Series(dtype=dtype) for col, dtype in dtypes.items()})
+    return to_date_ticker_frame(df=empty)
 
 
 if __name__ == "__main__":

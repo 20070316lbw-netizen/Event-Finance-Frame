@@ -1,64 +1,93 @@
-"""打开 DuckDB 数据库, 默认只读
+"""打开 PostgreSQL 数据库, 默认只读
 
-读取时直接使用 get_duckdb, 写入时传 read_only=False
+读取时直接使用 get_pgsql, 写入时传 read_only=False
 连接用 with 管理, 或由调用方手动关闭
 导入模块时不会连接数据库
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
-import duckdb
 import pandas as pd
-from loguru import logger
+import psycopg
+from psycopg import sql
+
+from event_finance_frame.config import DB_STORAGE
+
+# 分批写入对应数据库的设计
+_COPY_CHUNK_SIZE = 50_000
 
 
-def write_transaction(
-    connection: duckdb.DuckDBPyConnection, *, manage_transaction: bool = True
-) -> Iterator[None]:
-    """由当前写入操作开启事务, 或加入调用方的事务"""
-    if not manage_transaction:
-        yield
-        return
+def get_pgsql(dsn: str = DB_STORAGE, *, read_only: bool = True) -> psycopg.Connection:
+    """对目标 PostgreSQL 做连接和执行
 
-    connection.begin()
-    try:
-        yield
-        connection.commit()
-    except BaseException:
-        connection.rollback()
-        raise
+    调用方法为:
+        ```
+        with get_pgsql(read_only=False) as conn:
+            conn.execute("INSERT INTO events (name) VALUES (%s)", ("earnings",))
+        ```
+    """
+    conn = psycopg.connect(dsn)
+    conn.read_only = read_only
+    return conn
 
 
-def get_duckdb(*, path: Path, read_only: bool = True) -> duckdb.DuckDBPyConnection:
-    """打开 DuckDB 数据库连接
+def copy_df(
+    conn: psycopg.Connection, df: pd.DataFrame, table: str, *, schema: str | None = None
+) -> None:
+    """使用 psycopg 3 原生 cursor.copy() 将 DataFrame 批量写入 PostgreSQL
+
+    忽略 DataFrame 索引, 列名须与目标表字段一致, 空表直接返回
+    事务生命周期由调用方管理, 写入后需自行提交或由连接上下文管理
 
     Args:
-        path: 数据库文件路径 (Path 或可转换为 Path 的字符串)
-        read_only: 是否只读, 默认 True, 避免读取和回测时意外改写数据
+        conn: 可写的 PostgreSQL 连接
+        df: 待写入的 DataFrame, 索引不写入数据库
+        table: 目标表名
+        schema: 可选 schema 名, 默认 None (使用当前 search_path)
 
     Returns:
-        duckdb.DuckDBPyConnection: 数据库连接对象, 可用 with 管理生命周期
+        None
 
     Raises:
-        FileNotFoundError: 只读模式下数据库不存在
-        duckdb.Error: 打开失败、锁冲突或文件格式错误
+        psycopg.Error: 只读连接, 表或字段不存在, 类型或约束冲突
 
-    Notes:
-        read_only=False 自动创建父目录和新数据库文件; 数据表由写入方法初始化
-        只读连接不创建目录或文件
+    Example:
+        >>> df = pd.DataFrame([{"ticker": "AAPL", "close": 150.0}])
+        >>> with get_pgsql(read_only=False) as conn:  # doctest: +SKIP
+        ...     copy_df(conn, df, "prices")
     """
-    path = Path(path)
-    if read_only and not path.exists():
-        logger.error(f"数据库文件不存在: {path}")
-        raise FileNotFoundError(f"Database file not found at {path}")
-    if not read_only:
-        path.parent.mkdir(parents=True, exist_ok=True)
+    if df.empty:
+        return
 
-    logger.debug(f"正在连接 DuckDB: {path} (read_only = {read_only})")
-    return duckdb.connect(str(path), read_only=read_only)
+    """首次使用 psycopg 所以这里的注释前面几次会睡着代码一起提交, 往后的提交里面将不包含这段注释
+
+    psycopy.sql 模块 用来安全的动态拼接 SQL, %s 只能用于 '值' , 不能用于表名字和列名字
+    表名字和列名字要用:
+        sql.SQL("...")          SQL 固定文本部分
+        sql.Identifier(...)     把表名字和列名字当作标识符处理自动加双引号并转义
+                                传入 schema, table 会生成 "schema"."table"
+        sql.SQL(", ").join(...) 用逗号把多个列名连起来
+        .format(...)            把 {} 依次替换为前面构造的对象
+    最终得到类似 COPY "prices" ("ticker", "close") FROM STDIN (FORMAT csv) 的语句
+
+    conn.cursor():创建游标,用来执行语句
+    cur.copy(stmt):psycopg 3 的新特性,开启一次 PostgreSQL 的 COPY 操作,返回 Copy 对象,批量导入速度远快于逐行 INSERT
+    copy.write(chunk):向数据库发送一段数据,这里是 CSV 文本
+
+    with 结束时 copy 会自动收尾,数据才真正送完
+    """
+    target = sql.Identifier(schema, table) if schema else sql.Identifier(table)
+    columns = sql.SQL(", ").join(sql.Identifier(str(col)) for col in df.columns)
+    stmt = sql.SQL("COPY {} ({}) FROM STDIN (FORMAT csv)").format(target, columns)
+
+    with conn.cursor() as cur, cur.copy(stmt) as copy:
+        for start in range(0, len(df), _COPY_CHUNK_SIZE):
+            chunk = df.iloc[start : start + _COPY_CHUNK_SIZE].to_csv(
+                index=False, header=False, na_rep=""
+            )
+            copy.write(chunk)
 
 
 def read_sql(sql: Path) -> str:
@@ -71,55 +100,3 @@ def read_sql(sql: Path) -> str:
         str: 文件内容
     """
     return Path(sql).read_text(encoding="utf-8")
-
-
-def operation_sql(
-    sql: str,
-    ddl: str,
-    connection: duckdb.DuckDBPyConnection,
-    df: pd.DataFrame | None = None,
-    *,
-    manage_transaction: bool = True,
-) -> int:
-    """在事务中执行建表语句和写入语句
-
-    Args:
-        sql: 写入 SQL, 多条语句用分号分隔
-            语句中的 df 指向同名参数, 不引用数据表时该参数为 None
-        ddl: 建表 SQL, 表不存在时由此建表
-        connection: 可写 DuckDB 连接, 由调用方关闭
-        df: 供 sql 引用的 DataFrame, 默认 None
-        manage_transaction: 默认由本函数管理事务, 为 False 时使用调用方事务
-
-    Returns:
-        int: 最后一条语句返回的计数
-        INSERT 时为写入行数
-        写入失败时回滚, 已提交的数据保留
-
-    Raises:
-        duckdb.Error: 数据库只读, 字段不匹配或事务执行失败
-
-    Example:
-        >>> import duckdb
-        >>> import pandas as pd
-        >>> df = pd.DataFrame([{
-        ...     "ticker": "AAPL", "name": "Apple Inc.",
-        ...     "sub_industry": "Technology Hardware",
-        ... }])
-        >>> with duckdb.connect(":memory:") as connection:
-        ...     operation_sql(
-        ...         read_sql(SQL_DIR / "universe.sql"),
-        ...         read_sql(SQL_DIR / "universe_ddl.sql"),
-        ...         connection,
-        ...         df,
-        ...     )
-        1
-    """
-    with write_transaction(connection, manage_transaction=manage_transaction):
-        connection.execute(ddl)
-
-        row = connection.execute(sql).fetchone()
-        if row is None:
-            raise ValueError("最后一条 SQL 没有返回写入数量")
-
-        return int(row[0])

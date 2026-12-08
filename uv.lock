@@ -397,6 +397,7 @@ source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
     { name = "loguru" },
+    { name = "lxml" },
     { name = "numpy" },
     { name = "pandas" },
     { name = "psycopg", extra = ["binary"] },
@@ -415,6 +416,7 @@ dev = [
 requires-dist = [
     { name = "duckdb", specifier = ">=2.0.0" },
     { name = "loguru", specifier = ">=0.8.0" },
+    { name = "lxml", specifier = ">=6.1.3" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pandas", specifier = ">=3.1.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
