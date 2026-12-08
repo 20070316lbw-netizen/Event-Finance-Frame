@@ -1,0 +1,2 @@
+CREATE VIEW IF NOT EXISTS bars_1m_in_index AS
+SELECT * FROM bars_1m WHERE spell_id IS NOT NULL;

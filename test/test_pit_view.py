@@ -28,6 +28,7 @@ def _create_base_db() -> duckdb.DuckDBPyConnection:
     con.execute(read_sql(DDL / "universe.sql"))
     con.execute(read_sql(DDL / "fundamental_instant.sql"))
     con.execute(read_sql(DDL / "fundamental_period.sql"))
+    con.execute(read_sql(DDL / "market_calendar.sql"))
     con.execute(read_sql(MACRO / "pit_fundamentals.sql"))
     con.execute(read_sql(MACRO / "returns.sql"))
 

@@ -1,5 +1,8 @@
 """Event Finance Frame: 基于 DuckDB 的标普500时点数据与回测框架"""
 
+from importlib import import_module
+from typing import TYPE_CHECKING
+
 from event_finance_frame import (
     broker,
     calendar,
@@ -11,7 +14,6 @@ from event_finance_frame import (
     journal,
     metrics,
     models,
-    pipeline,
     pit,
     portfolio,
     rebalance,
@@ -59,7 +61,6 @@ from event_finance_frame.journal import (
     write_backtest_log,
 )
 from event_finance_frame.metrics import PerformanceMetrics, evaluate_backtest
-from event_finance_frame.pipeline import build_lab
 from event_finance_frame.pit import PITDataView
 from event_finance_frame.portfolio import Portfolio, PortfolioSnapshot, Position
 from event_finance_frame.rebalance import (
@@ -82,6 +83,18 @@ from event_finance_frame.runner import (
     load_backtest_config,
     run_backtest_from_config,
 )
+
+if TYPE_CHECKING:
+    from event_finance_frame import pipeline
+    from event_finance_frame.pipeline import build_lab
+
+
+def __getattr__(name: str):
+    if name in {"pipeline", "build_lab"}:
+        module = import_module(".pipeline", __name__)
+        return module if name == "pipeline" else module.build_lab
+    raise AttributeError(f"{__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "REGISTRY",

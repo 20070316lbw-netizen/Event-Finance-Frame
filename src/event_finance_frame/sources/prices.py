@@ -44,6 +44,7 @@ _OUTPUT_COLUMNS = [
     "volume",
 ]
 _NUMERIC_COLUMNS = ["open", "high", "low", "close", "adj_close", "volume"]
+_ACTION_COLUMNS = {"Dividends": "dividends", "Stock Splits": "stock_splits"}
 
 
 def to_date_ticker_frame(*, df: pd.DataFrame) -> pd.DataFrame:
@@ -87,6 +88,7 @@ def get_prices(
     *,
     interval: str = "1d",
     auto_adjust: bool = False,
+    actions: bool = False,
     progress: bool = True,
 ) -> pd.DataFrame:
     """抓取一批股票的历史行情, 返回标准 [date, ticker] 行情面板
@@ -101,6 +103,7 @@ def get_prices(
         progress: 是否显示 yfinance 下载进度条, 默认 True, 仅限关键词传入
             证券较多时分批下载, 每批各有一条进度条
             进度按该批已处理的 ticker 数量推进, 包含失败任务, 不包括清洗和入库
+        actions: 默认 False, True 时同时返回 dividends 和 stock_splits
 
     Returns:
         [date, ticker] MultiIndex DataFrame, 按索引升序排序
@@ -149,6 +152,7 @@ def get_prices(
             end=end,
             interval=interval,
             auto_adjust=auto_adjust,
+            actions=actions,
             progress=progress,
             threads=threads,
         )
@@ -159,7 +163,7 @@ def get_prices(
             + ", ".join(pending)
         )
     if not frames:
-        return _empty_frame()
+        return _empty_frame(actions)
     return to_date_ticker_frame(df=pd.concat(frames, ignore_index=True))
 
 
@@ -172,6 +176,7 @@ def _download_pending(
     end: DateLike | None,
     interval: str,
     auto_adjust: bool,
+    actions: bool,
     progress: bool,
     threads: bool | int,
 ) -> list[str]:
@@ -186,12 +191,13 @@ def _download_pending(
             end=end,
             interval=interval,
             auto_adjust=auto_adjust,
+            actions=actions,
             group_by="ticker",
             progress=progress,
             threads=threads,
             timeout=_DOWNLOAD_TIMEOUT,
         )
-        ok, bad = _split_prices(raw, chunk, auto_adjust)
+        ok, bad = _split_prices(raw, chunk, auto_adjust, actions)
         frames.extend(ok)
         failed.extend(bad)
     return failed
@@ -210,6 +216,7 @@ def _split_prices(
     raw: pd.DataFrame | None,
     tickers: Sequence[str],
     auto_adjust: bool,
+    actions: bool,
 ) -> tuple[list[pd.DataFrame], list[str]]:
     """拆出有 close 的证券, 整段缺失的留给重试"""
     if raw is None or raw.empty:
@@ -230,7 +237,7 @@ def _split_prices(
             single = raw.loc[:, column].copy()
             if not isinstance(single, pd.DataFrame):
                 raise TypeError(f"{ticker} 的行情必须是 DataFrame")
-            cleaned = _clean_single(single, ticker, auto_adjust)
+            cleaned = _clean_single(single, ticker, auto_adjust, actions)
             if cleaned.empty:
                 failed.append(ticker)
             else:
@@ -239,17 +246,17 @@ def _split_prices(
 
     if len(tickers) != 1:
         raise ValueError("多证券行情缺少 ticker 列层级, 无法确认证券身份")
-    cleaned = _clean_single(raw.copy(), tickers[0], auto_adjust)
+    cleaned = _clean_single(raw.copy(), tickers[0], auto_adjust, actions)
     if cleaned.empty:
         return [], list(tickers)
     return [cleaned], []
 
 
 def _clean_single(
-    df: pd.DataFrame, ticker: str, auto_adjust: bool = False
+    df: pd.DataFrame, ticker: str, auto_adjust: bool, actions: bool
 ) -> pd.DataFrame:
     """把 yfinance 返回的单只证券行情整理成标准长表"""
-    df = df.rename(columns=_COLUMN_MAP)
+    df = df.rename(columns=_COLUMN_MAP | _ACTION_COLUMNS)
     df = df.reset_index().rename(columns={"Date": "date", "Datetime": "date"})
     df["date"] = pd.to_datetime(df["date"])
     if df["date"].dt.tz is not None:
@@ -260,12 +267,15 @@ def _clean_single(
     if "adj_close" not in df.columns and auto_adjust:
         df["adj_close"] = df.get("close")
 
-    for col in _OUTPUT_COLUMNS:
+    extra = list(_ACTION_COLUMNS.values()) if actions else []
+    output_columns = [*_OUTPUT_COLUMNS, *extra]
+    for col in output_columns:
         if col not in df.columns:
             df[col] = pd.NA
-    df = df.loc[:, _OUTPUT_COLUMNS].copy()
+    df = df.loc[:, output_columns].copy()
 
-    df[_NUMERIC_COLUMNS] = df[_NUMERIC_COLUMNS].apply(pd.to_numeric, errors="coerce")
+    numeric = [*_NUMERIC_COLUMNS, *extra]
+    df[numeric] = df[numeric].apply(pd.to_numeric, errors="coerce")
 
     before = len(df)
     df = df.dropna(subset=["close"])
@@ -276,8 +286,9 @@ def _clean_single(
     return df
 
 
-def _empty_frame() -> pd.DataFrame:
-    return to_date_ticker_frame(df=pd.DataFrame(columns=_OUTPUT_COLUMNS))
+def _empty_frame(actions: bool) -> pd.DataFrame:
+    extra = list(_ACTION_COLUMNS.values()) if actions else []
+    return to_date_ticker_frame(df=pd.DataFrame(columns=[*_OUTPUT_COLUMNS, *extra]))
 
 
 if __name__ == "__main__":

@@ -15,7 +15,17 @@ def conn():
     c.execute(read_sql(DDL / "universe.sql"))
     c.execute(read_sql(DDL / "fundamental_instant.sql"))
     c.execute(read_sql(DDL / "fundamental_period.sql"))
+    c.execute(read_sql(DDL / "market_calendar.sql"))
     c.execute(read_sql(MACRO / "pit_fundamentals.sql"))
+
+    # 自然日历: 周一至周五开盘 (macro 通过日历计算 visible_date)
+    c.execute(
+        """
+        INSERT INTO market_calendar
+        SELECT d::DATE, dayname(d), isodow(d) <= 5
+        FROM generate_series(DATE '2022-01-01', DATE '2025-12-31', INTERVAL 1 DAY) AS t(d)
+        """
+    )
 
     # 2 期 universe 快照:
     #   2024-01-01: 只有 AAA
@@ -101,11 +111,11 @@ def test_pit_filed_boundary_and_restatement(conn):
 
 
 def test_default_five_reports_and_custom_limit(conn):
-    # 默认 n_reports = 5, 2024-05-11 可看到全部 7 期中的最新 5 期
+    # 默认 n_reports = 5, 2024-05-13 (周一, 5-10 周五申报次日交易日可见) 可看到全部 7 期中的最新 5 期
     rows_default = conn.execute(
         """
         SELECT report_rank, end_date::VARCHAR, val
-        FROM pit_fundamentals_by_ticker('AAA', DATE '2024-05-11')
+        FROM pit_fundamentals_by_ticker('AAA', DATE '2024-05-13')
         WHERE tag = 'Assets'
         ORDER BY report_rank
         """
@@ -122,7 +132,7 @@ def test_default_five_reports_and_custom_limit(conn):
     rows_one = conn.execute(
         """
         SELECT fact_kind, tag, start_date::VARCHAR, end_date::VARCHAR, val
-        FROM pit_fundamentals_by_ticker('AAA', DATE '2024-05-11', 1)
+        FROM pit_fundamentals_by_ticker('AAA', DATE '2024-05-13', 1)
         ORDER BY fact_kind, tag
         """
     ).fetchall()

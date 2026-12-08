@@ -49,13 +49,15 @@
 uv sync
 ```
 
-### 2. 构建本地数据库
+### 2. 更新本地数据库
 
-将 Dolt 导出的 4 份 CSV 放入 `data/stocks_csv/`（`ohlcv.csv`, `dividend.csv`, `split.csv`, `symbol.csv`），SEC 归档放入 `data/companyfacts.zip`，然后运行：
+运行在线管线, 依次入库最新标普 500 成分快照、yfinance 日频行情和 HF 分钟行情。分钟阶段读取 `HF_API_KEY` 或 `HF_DATA_API_KEY`, 根据文件版本跳过已覆盖的分钟行情。
 
 ```bash
 uv run python -m event_finance_frame.pipeline
 ```
+
+日频更新保留已入库的历史行情, 最晚抓取美东昨日的日线。若要用本地 Dolt CSV、历史成分和 SEC 归档重建历史日频库, 可在 Python 中调用 `event_finance_frame.pipeline.build_lab()`。
 
 ### 3. 运行检查与测试
 

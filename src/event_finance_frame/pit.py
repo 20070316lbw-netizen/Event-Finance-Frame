@@ -18,6 +18,8 @@ import pandas as pd
 
 from event_finance_frame.calendar import DateLike, normalize_date
 from event_finance_frame.clock import Clock
+from event_finance_frame.config import MACRO
+from event_finance_frame.db.operation import read_sql
 from event_finance_frame.error import EventFinanceError, PITErrorCode
 
 __all__ = [
@@ -191,6 +193,7 @@ class PITDataView:
         self._has_market_calendar = self._table_exists("market_calendar")
         self._has_price_actions = self._table_exists("price_actions")
         self._has_universe = self._table_exists("universe")
+        self._fund_macros_ready = False
 
     @property
     def now(self) -> date:
@@ -495,6 +498,22 @@ class PITDataView:
             return pd.DataFrame(columns=list(cols), index=pd.Index([], name="ticker"))
         return df.set_index("ticker").loc[:, list(cols)]
 
+    def _ensure_fundamental_macros(self) -> None:
+        """以会话级 TEMP 宏加载基本面宏, 保证只读库与旧库也使用最新定义"""
+        if self._fund_macros_ready:
+            return
+        if not self._table_exists("market_calendar"):
+            raise EventFinanceError(
+                PITErrorCode.INVALID_ARGUMENT,
+                "基本面查询依赖 market_calendar 表, 请先执行 load_calendar",
+                capability="PITDataView.fundamentals",
+            )
+        ddl = read_sql(MACRO / "pit_fundamentals.sql").replace(
+            "CREATE OR REPLACE MACRO", "CREATE OR REPLACE TEMP MACRO"
+        )
+        self._conn.execute(ddl)
+        self._fund_macros_ready = True
+
     def fundamentals(
         self,
         tickers: str | Sequence[str] | None = None,
@@ -503,7 +522,11 @@ class PITDataView:
         fact_kind: Literal["instant", "period"] | None = None,
         n_reports: int = 5,
     ) -> pd.DataFrame:
-        """查询截至 now 可见的 PIT 基本面数据 (filed < now, 修订取最新版本)"""
+        """查询截至 now 可见的 PIT 基本面数据
+
+        事实按 market_calendar 对齐到可见交易日并向前填充 (pit_visible_facts),
+        再由 pit_last_n_reports 宏取每个指标最近 n_reports 期.
+        """
         cap = "PITDataView.fundamentals"
         ticker_list = _normalize_str_filter(tickers, name="tickers", capability=cap)
         tag_list = _normalize_str_filter(tags, name="tags", capability=cap)
@@ -518,142 +541,26 @@ class PITDataView:
         if ticker_list == () or tag_list == ():
             return pd.DataFrame(columns=list(FUNDAMENTAL_COLUMNS))
 
-        univ_filters = [
-            """
-            snapshot_date = (
-                SELECT max(snapshot_date)
-                FROM universe
-                WHERE snapshot_date <= CAST(? AS DATE)
-            )
-            """,
-            "cik <> '0000000000'",
-        ]
-        params: list[Any] = [self.now]
-        if ticker_list is not None:
-            placeholders = ", ".join(["?"] * len(ticker_list))
-            univ_filters.append(f"ticker IN ({placeholders})")
-            params.extend(ticker_list)
-
-        tag_clause = ""
-        if tag_list is not None:
-            placeholders = ", ".join(["?"] * len(tag_list))
-            tag_clause = f"AND f.tag IN ({placeholders})"
-
-        branches: list[str] = []
-        if fact_kind in (None, "instant"):
-            branches.append(
-                f"""
-                SELECT
-                    'instant' AS fact_kind,
-                    f.cik,
-                    f.taxonomy,
-                    f.tag,
-                    f.unit,
-                    CAST(NULL AS DATE) AS start_date,
-                    f.end_date,
-                    f.val,
-                    f.accn,
-                    f.filed,
-                    f.form,
-                    f.fy,
-                    f.fp,
-                    f.frame
-                FROM fundamental_instant AS f
-                SEMI JOIN target_ciks AS c USING (cik)
-                WHERE f.filed < CAST(? AS DATE)
-                  AND f.form IN ('10-K', '10-Q', '10-K/A', '10-Q/A')
-                  {tag_clause}
-                """
-            )
-            params.append(self.now)
-            if tag_list is not None:
-                params.extend(tag_list)
-
-        if fact_kind in (None, "period"):
-            branches.append(
-                f"""
-                SELECT
-                    'period' AS fact_kind,
-                    f.cik,
-                    f.taxonomy,
-                    f.tag,
-                    f.unit,
-                    f.start_date,
-                    f.end_date,
-                    f.val,
-                    f.accn,
-                    f.filed,
-                    f.form,
-                    f.fy,
-                    f.fp,
-                    f.frame
-                FROM fundamental_period AS f
-                SEMI JOIN target_ciks AS c USING (cik)
-                WHERE f.filed < CAST(? AS DATE)
-                  AND f.form IN ('10-K', '10-Q', '10-K/A', '10-Q/A')
-                  {tag_clause}
-                """
-            )
-            params.append(self.now)
-            if tag_list is not None:
-                params.extend(tag_list)
-
-        visible_sql = "\nUNION ALL\n".join(branches)
-        params.append(n_reports)
-
+        self._ensure_fundamental_macros()
         sql = f"""
-        WITH pit_univ AS (
-            SELECT ticker, cik
-            FROM universe
-            WHERE {" AND ".join(univ_filters)}
-        ),
-        target_ciks AS (
-            SELECT DISTINCT cik FROM pit_univ
-        ),
-        visible_facts AS (
-            {visible_sql}
-        ),
-        deduped AS (
-            SELECT *
-            FROM visible_facts
-            QUALIFY row_number() OVER (
-                PARTITION BY fact_kind, cik, taxonomy, tag, unit, start_date, end_date
-                ORDER BY filed DESC, accn DESC
-            ) = 1
-        ),
-        ranked AS (
-            SELECT
-                u.ticker,
-                d.cik,
-                d.fact_kind,
-                d.taxonomy,
-                d.tag,
-                d.unit,
-                d.start_date,
-                d.end_date,
-                d.val,
-                d.accn,
-                d.filed,
-                d.form,
-                d.fy,
-                d.fp,
-                d.frame,
-                row_number() OVER (
-                    PARTITION BY u.ticker, d.fact_kind, d.cik, d.taxonomy, d.tag, d.unit
-                    ORDER BY d.end_date DESC, d.start_date DESC NULLS LAST, d.filed DESC, d.accn DESC
-                ) AS report_rank
-            FROM deduped AS d
-            JOIN pit_univ AS u USING (cik)
+        SELECT {", ".join(FUNDAMENTAL_COLUMNS)}
+        FROM pit_last_n_reports(
+            CAST(? AS DATE),
+            ?,
+            ticker_filter := CAST(? AS VARCHAR[]),
+            tag_filter := CAST(? AS VARCHAR[]),
+            kind_filter := CAST(? AS VARCHAR)
         )
-        SELECT
-            ticker, cik, fact_kind, taxonomy, tag, unit,
-            start_date, end_date, val, accn, filed, form, fy, fp, frame, report_rank
-        FROM ranked
-        WHERE report_rank <= ?
         ORDER BY ticker, fact_kind, tag, unit, report_rank
         """
-        df = self._conn.execute(sql, params).df()
-        return df.loc[:, list(FUNDAMENTAL_COLUMNS)]
+        params = [
+            self.now,
+            n_reports,
+            None if ticker_list is None else list(ticker_list),
+            None if tag_list is None else list(tag_list),
+            fact_kind,
+        ]
+        return self._conn.execute(sql, params).df().loc[:, list(FUNDAMENTAL_COLUMNS)]
 
     def _query_returns(
         self,

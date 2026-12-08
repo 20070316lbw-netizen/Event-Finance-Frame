@@ -13,6 +13,7 @@ wheels/
 .pytest_cache/
 
 *.duckdb
+*.parquet
 *.duckdb.wal
 data/stocks_csv/dividend.csv
 data/stocks_csv/ohlcv.csv
