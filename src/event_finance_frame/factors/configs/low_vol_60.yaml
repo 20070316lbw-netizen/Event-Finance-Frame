@@ -1,8 +1,0 @@
-name: low_vol_60
-description: 60 交易日低波动单因子组合 (负权重取低波防御标的)
-combine: raw_weighted
-factors:
-  - name: vol_60
-    alias: vol_60
-    weight: -1.0
-    params: {}

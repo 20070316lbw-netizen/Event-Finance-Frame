@@ -69,7 +69,9 @@ def download_sp500_sources(dest: Path = SP500_DIR) -> None:
 
     wiki = fetch_sp500_universe()
     wiki["ticker"] = wiki["ticker"].str.replace("-", ".", regex=False)
-    wiki.loc[:, ["ticker", "cik", "name", "sub_industry"]].to_csv(dest / WIKI_FILE, index=False)
+    wiki.loc[:, ["ticker", "cik", "name", "sub_industry"]].to_csv(
+        dest / WIKI_FILE, index=False
+    )
     logger.info(f"已保存 {WIKI_FILE} ({len(wiki)} 只)")
 
 
@@ -115,7 +117,10 @@ def _read_sec(path: Path) -> pd.DataFrame:
     sec = pd.DataFrame(list(data.values()))
     sec = pd.DataFrame(
         {
-            "symbol": sec["ticker"].astype(str).str.upper().str.replace("-", ".", regex=False),
+            "symbol": sec["ticker"]
+            .astype(str)
+            .str.upper()
+            .str.replace("-", ".", regex=False),
             "sec_cik": sec["cik_str"].astype(str).str.zfill(10),
             "sec_name": sec["title"].astype(str),
         }
@@ -149,14 +154,22 @@ def build_universe_frame(
     """
     sp500_dir = Path(sp500_dir)
     members = read_sp500_membership(sp500_dir / HISTORY_FILE, start=start)
-    frame = members.merge(_read_wiki(sp500_dir / WIKI_FILE), on="symbol", how="left").merge(
-        _read_sec(sp500_dir / SEC_FILE), on="symbol", how="left"
-    )
+    frame = members.merge(
+        _read_wiki(sp500_dir / WIKI_FILE), on="symbol", how="left"
+    ).merge(_read_sec(sp500_dir / SEC_FILE), on="symbol", how="left")
     logger.info(
         f"历史成分: {members['snapshot_date'].nunique()} 个快照, "
         f"{members['symbol'].nunique()} 个代码, {len(members)} 行"
     )
     return frame.loc[
         :,
-        ["snapshot_date", "symbol", "wiki_cik", "wiki_name", "sub_industry", "sec_cik", "sec_name"],
+        [
+            "snapshot_date",
+            "symbol",
+            "wiki_cik",
+            "wiki_name",
+            "sub_industry",
+            "sec_cik",
+            "sec_name",
+        ],
     ]

@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
@@ -16,7 +15,6 @@ import pandas as pd
 from loguru import logger
 
 
-@contextmanager
 def write_transaction(
     connection: duckdb.DuckDBPyConnection, *, manage_transaction: bool = True
 ) -> Iterator[None]:

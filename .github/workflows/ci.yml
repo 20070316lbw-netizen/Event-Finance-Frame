@@ -23,7 +23,7 @@ jobs:
         run: uv python install
 
       - name: Install dependencies
-        run: uv sync --locked --extra mcp
+        run: uv sync --locked
 
       - name: Lint with ruff
         run: uv run --no-sync ruff check .

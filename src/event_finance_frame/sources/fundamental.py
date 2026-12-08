@@ -166,7 +166,9 @@ def _read_batch(
                         bucket = period if fact.get("start") is not None else instant
                         _append(bucket, cik, taxonomy, tag, unit, fact)
     return (
-        _as_table(period, ("start_date", "end_date", "filed"), coerce_errors=coerce_errors),
+        _as_table(
+            period, ("start_date", "end_date", "filed"), coerce_errors=coerce_errors
+        ),
         _as_table(instant, ("end_date", "filed"), coerce_errors=coerce_errors),
     )
 
@@ -286,10 +288,14 @@ def load_fundamentals_from_zip(
                     connection.unregister("df")
 
             n_instant = int(
-                connection.execute("SELECT count(*) FROM fundamental_instant").fetchone()[0]
+                connection.execute(
+                    "SELECT count(*) FROM fundamental_instant"
+                ).fetchone()[0]
             )
             n_period = int(
-                connection.execute("SELECT count(*) FROM fundamental_period").fetchone()[0]
+                connection.execute(
+                    "SELECT count(*) FROM fundamental_period"
+                ).fetchone()[0]
             )
 
     logger.info(

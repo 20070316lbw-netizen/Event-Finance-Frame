@@ -12,8 +12,6 @@ wheels/
 .ruff_cache/
 .pytest_cache/
 
-*.duckdb
-*.duckdb.wal
 data/stocks_csv/dividend.csv
 data/stocks_csv/ohlcv.csv
 data/stocks_csv/split.csv
@@ -26,5 +24,3 @@ data/companyfacts.zip
 # Backtest logs
 logs/
 
-# Local AI plugin state and run artifacts
-.eff_ai/
