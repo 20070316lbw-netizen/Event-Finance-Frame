@@ -15,6 +15,7 @@ MACRO = DB / "macro"
 VIEW = DB / "view"
 SOURCES = SRC / "sources"
 DATA = ROOT / "data"
+DUCKDB_PATH = DATA / "lab.duckdb"
 DB_STORAGE = "postgresql:///eff_lab"
 TEST_DB = "postgresql:///eff_test"
 STOCKS_CSV_DIR = (
