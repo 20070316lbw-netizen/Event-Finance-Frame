@@ -12,14 +12,14 @@ wheels/
 .ruff_cache/
 .pytest_cache/
 
-*.duckdb
-*.parquet
-*.duckdb.wal
 data/stocks_csv/dividend.csv
 data/stocks_csv/ohlcv.csv
 data/stocks_csv/split.csv
 data/stocks_csv/symbol.csv
 data/companyfacts.zip
+data/parquet/
+data/*.duckdb
+data/*.duckdb.wal
 
 # Model checkpoints
 *.pt
@@ -27,5 +27,3 @@ data/companyfacts.zip
 # Backtest logs
 logs/
 
-# Local AI plugin state and run artifacts
-.eff_ai/

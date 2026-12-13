@@ -1,187 +1,230 @@
+from __future__ import annotations
+
+from datetime import date
 from pathlib import Path
 
 import duckdb
-import pandas as pd
 import pytest
 
-from event_finance_frame.db.operation import (
-    get_duckdb,
-    operation_sql,
-    read_sql,
-)
-
-# 测试专用表，不会创建到正式数据库中。
-DDL = """
-CREATE TABLE IF NOT EXISTS test_prices (
-    ticker VARCHAR NOT NULL,
-    close DOUBLE NOT NULL,
-    PRIMARY KEY (ticker)
-);
-"""
+from event_finance_frame.config import DDL
+from event_finance_frame.db import get_duckdb, read_sql, write_transaction
+from event_finance_frame.db.tools import explain
 
 
-@pytest.fixture
-def connection():
-    """每个使用这个 fixture 的测试都有独立的内存数据库。"""
-    conn = duckdb.connect(":memory:")
-    try:
-        yield conn
-    finally:
-        conn.close()
+def test_read_sql_preserves_content_and_missing_raises(tmp_path: Path) -> None:
+    sql_file = tmp_path / "sample.sql"
+    content = "-- 中文注释\nSELECT 1 AS a,\n       2 AS b;\n"
+    sql_file.write_text(content, encoding="utf-8")
 
+    assert read_sql(sql_file) == content
 
-def test_read_sql_preserves_content(tmp_path: Path):
-    """SQL 文件中的中文、换行应当完整读出。"""
-    path = tmp_path / "example.sql"
-    content = "-- 测试中文\nSELECT 1;\n"
-    path.write_text(content, encoding="utf-8")
-
-    assert read_sql(path) == content
-
-
-def test_read_sql_missing_file(tmp_path: Path):
-    """读取不存在的 SQL 文件应报错。"""
     with pytest.raises(FileNotFoundError):
         read_sql(tmp_path / "missing.sql")
 
 
-def test_writable_connection_creates_database(tmp_path: Path):
-    """可写模式应自动创建父目录，并将数据保存到磁盘。"""
-    path = tmp_path / "nested" / "data" / "test.duckdb"
-
-    with get_duckdb(path=path, read_only=False) as conn:
-        conn.execute("CREATE TABLE sample (value INTEGER)")
-        conn.execute("INSERT INTO sample VALUES (42)")
-
-    assert path.is_file()
-
-    # 重新打开，确认数据确实保存了。
-    with get_duckdb(path=path) as conn:
-        assert conn.execute("SELECT value FROM sample").fetchall() == [(42,)]
-
-
-def test_read_only_missing_database(tmp_path: Path):
-    """默认只读模式不能悄悄创建不存在的数据库或目录。"""
-    path = tmp_path / "missing" / "test.duckdb"
-
+def test_get_duckdb_read_only_missing_and_isolation(tmp_path: Path) -> None:
+    db_path = tmp_path / "nested" / "lab.duckdb"
     with pytest.raises(FileNotFoundError):
-        get_duckdb(path=path)
+        get_duckdb(db_path, read_only=True)
+    assert not db_path.parent.exists()
 
-    assert not path.parent.exists()
+    with get_duckdb(db_path, read_only=False) as conn:
+        conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR)")
+        conn.execute("INSERT INTO items (id, name) VALUES (1, 'ok')")
 
-
-def test_read_only_connection_rejects_writes(tmp_path: Path):
-    """默认连接应允许读取，但拒绝写入。"""
-    path = tmp_path / "test.duckdb"
-
-    with get_duckdb(path=path, read_only=False) as conn:
-        conn.execute("CREATE TABLE sample (value INTEGER)")
-        conn.execute("INSERT INTO sample VALUES (1)")
-
-    with get_duckdb(path=path) as conn:
-        assert conn.execute("SELECT * FROM sample").fetchall() == [(1,)]
-
+    with get_duckdb(db_path) as ro_conn:
+        assert ro_conn.execute("SELECT id, name FROM items").fetchall() == [(1, "ok")]
         with pytest.raises(duckdb.Error):
-            conn.execute("INSERT INTO sample VALUES (2)")
-
-    # 确认被拒绝的写入没有改变数据。
-    with get_duckdb(path=path) as conn:
-        assert conn.execute("SELECT * FROM sample").fetchall() == [(1,)]
+            ro_conn.execute("INSERT INTO items (id, name) VALUES (2, 'blocked')")
+        with pytest.raises(duckdb.Error):
+            ro_conn.execute("CREATE TABLE forbidden (x INTEGER)")
 
 
-def test_operation_sql_inserts_dataframe(connection):
-    """应能从传入的 df 写入数据，并返回实际写入行数。"""
-    df = pd.DataFrame(
-        {
-            "ticker": ["AAA", "BBB"],
-            "close": [10.5, 20.0],
-        }
+def test_write_transaction_commits_and_rolls_back(
+    duck_conn: duckdb.DuckDBPyConnection,
+) -> None:
+    duck_conn.execute("CREATE TABLE t (id INTEGER)")
+
+    with write_transaction(duck_conn):
+        duck_conn.execute("INSERT INTO t VALUES (1)")
+    assert duck_conn.execute("SELECT id FROM t").fetchall() == [(1,)]
+
+    with pytest.raises(RuntimeError, match="abort"), write_transaction(duck_conn):
+        duck_conn.execute("INSERT INTO t VALUES (2)")
+        raise RuntimeError("abort")
+    assert duck_conn.execute("SELECT id FROM t").fetchall() == [(1,)]
+
+    # manage_transaction=False 应复用外层事务而不嵌套 begin
+    with (
+        write_transaction(duck_conn),
+        write_transaction(duck_conn, manage_transaction=False),
+    ):
+        duck_conn.execute("INSERT INTO t VALUES (3)")
+    assert duck_conn.execute("SELECT id FROM t ORDER BY id").fetchall() == [(1,), (3,)]
+
+
+def test_explain_returns_plan_lines(duck_conn: duckdb.DuckDBPyConnection) -> None:
+    duck_conn.execute("CREATE TABLE probe (id INTEGER PRIMARY KEY, label VARCHAR)")
+    duck_conn.execute("INSERT INTO probe VALUES (1, 'a'), (2, 'b')")
+
+    plan_no_params = explain(duck_conn, "SELECT id FROM probe", label="NO_PARAMS")
+    assert plan_no_params
+    assert any("probe" in line for line in plan_no_params)
+
+    plan_with_params = explain(
+        duck_conn, "SELECT label FROM probe WHERE id = ?", params=[1], label="WITH_PARAM"
     )
+    assert plan_with_params
+    assert any("probe" in line for line in plan_with_params)
 
-    written = operation_sql(
-        sql="INSERT INTO test_prices SELECT ticker, close FROM df;",
-        ddl=DDL,
-        connection=connection,
-        df=df,
-    )
 
-    assert written == 2
-    assert connection.execute(
-        "SELECT ticker, close FROM test_prices ORDER BY ticker"
-    ).fetchall() == [
-        ("AAA", 10.5),
-        ("BBB", 20.0),
+def test_all_ddl_scripts_are_idempotent_and_enforce_constraints(
+    duck_conn: duckdb.DuckDBPyConnection,
+) -> None:
+    ddl_files = [
+        "filing_calendar.sql",
+        "market_calendar.sql",
+        "prices.sql",
+        "sp500_index.sql",
+        "ticker_segment.sql",
+        "universe.sql",
     ]
+    for name in ddl_files:
+        ddl_sql = read_sql(DDL / name)
+        duck_conn.execute(ddl_sql)
+        duck_conn.execute(ddl_sql)
 
+    indexes = {
+        row[0]
+        for row in duck_conn.execute(
+            "SELECT index_name FROM duckdb_indexes()"
+        ).fetchall()
+    }
+    assert {
+        "idx_filing_calendar_cik_filed",
+        "idx_filing_calendar_filed",
+        "idx_prices_date_ticker",
+        "idx_ticker_segment_symbol_start",
+        "idx_universe_ticker_snapshot",
+    }.issubset(indexes)
 
-def test_operation_sql_without_dataframe(connection):
-    """不传 DataFrame 时，也应能执行普通 INSERT。"""
-    written = operation_sql(
-        sql="INSERT INTO test_prices VALUES ('AAA', 10.5);",
-        ddl=DDL,
-        connection=connection,
+    # prices: 主键与 volume >= 0 约束
+    duck_conn.execute(
+        "INSERT INTO prices (date, ticker, close, volume) VALUES (?, ?, ?, ?)",
+        [date(2024, 1, 2), "AAPL", 185.0, 100],
     )
-
-    assert written == 1
-    assert connection.execute("SELECT * FROM test_prices").fetchall() == [("AAA", 10.5)]
-
-
-def test_failed_write_rolls_back_new_table(connection):
-    """首次建表后写入失败，建表本身也应回滚。"""
     with pytest.raises(duckdb.Error):
-        operation_sql(
-            sql="INSERT INTO test_prices VALUES ('AAA', NULL);",
-            ddl=DDL,
-            connection=connection,
+        duck_conn.execute(
+            "INSERT INTO prices (date, ticker, close, volume) VALUES (?, ?, ?, ?)",
+            [date(2024, 1, 2), "AAPL", 186.0, 100],
+        )
+    with pytest.raises(duckdb.Error):
+        duck_conn.execute(
+            "INSERT INTO prices (date, ticker, close, volume) VALUES (?, ?, ?, ?)",
+            [date(2024, 1, 3), "AAPL", 186.0, -1],
         )
 
-    assert connection.execute(
+    # filing_calendar: 主键 (cik, accn) 重复插入应被拦截
+    duck_conn.execute(
         """
-        SELECT COUNT(*)
-        FROM information_schema.tables
-        WHERE table_schema = 'main'
-          AND table_name = 'test_prices'
-        """
-    ).fetchone() == (0,)
-
-    # 回滚后，连接应当还能正常使用。
-    written = operation_sql(
-        sql="INSERT INTO test_prices VALUES ('BBB', 20.0);",
-        ddl=DDL,
-        connection=connection,
+        INSERT INTO filing_calendar (cik, accn, filed, form, report_date)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        ["0000320193", "0000320193-24-000001", date(2024, 2, 2), "10-Q", date(2023, 12, 30)],
     )
-
-    assert written == 1
-
-
-def test_failed_batch_preserves_previously_committed_data(connection):
-    """批量写入中途失败，应撤销本批数据，保留之前已提交的数据。"""
-    operation_sql(
-        sql="INSERT INTO test_prices VALUES ('OLD', 5.0);",
-        ddl=DDL,
-        connection=connection,
-    )
-
     with pytest.raises(duckdb.Error):
-        operation_sql(
-            sql="""
-                INSERT INTO test_prices VALUES ('NEW', 10.0);
-                INSERT INTO test_prices VALUES ('OLD', 99.0);
+        duck_conn.execute(
+            """
+            INSERT INTO filing_calendar (cik, accn, filed, form, report_date)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            ddl=DDL,
-            connection=connection,
+            ["0000320193", "0000320193-24-000001", date(2024, 2, 3), "10-Q/A", date(2023, 12, 30)],
         )
 
-    # NEW 应被回滚，OLD 的原始数据应保留。
-    assert connection.execute(
-        "SELECT ticker, close FROM test_prices ORDER BY ticker"
-    ).fetchall() == [("OLD", 5.0)]
-
-    # 再次写入，确认函数没有关闭连接或留下未结束的事务。
-    written = operation_sql(
-        sql="INSERT INTO test_prices VALUES ('AFTER', 30.0);",
-        ddl=DDL,
-        connection=connection,
+    # ticker_segment: start_date <= end_date 与 UNIQUE(symbol, seg_no)
+    duck_conn.execute(
+        """
+        INSERT INTO ticker_segment
+            (symbol, ticker, seg_no, start_date, end_date, n_days, gap_before)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        ["SUN", "SUN~20100105", 0, date(2000, 1, 3), date(2010, 1, 5), 100, None],
     )
+    with pytest.raises(duckdb.Error):
+        duck_conn.execute(
+            """
+            INSERT INTO ticker_segment
+                (symbol, ticker, seg_no, start_date, end_date, n_days, gap_before)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            ["SUN", "SUN", 0, date(2015, 1, 2), date(2020, 1, 2), 50, 200],
+        )
+    with pytest.raises(duckdb.Error):
+        duck_conn.execute(
+            """
+            INSERT INTO ticker_segment
+                (symbol, ticker, seg_no, start_date, end_date, n_days, gap_before)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            ["IBM", "IBM", 0, date(2020, 1, 5), date(2020, 1, 2), 1, None],
+        )
 
-    assert written == 1
+    # market_calendar 和 universe 主键约束
+    duck_conn.execute(
+        "INSERT INTO market_calendar (date, weekday, is_open) VALUES (?, ?, ?)",
+        [date(2024, 1, 2), "Tuesday", True],
+    )
+    with pytest.raises(duckdb.Error):
+        duck_conn.execute(
+            "INSERT INTO market_calendar (date, weekday, is_open) VALUES (?, ?, ?)",
+            [date(2024, 1, 2), "Tuesday", False],
+        )
+
+    duck_conn.execute(
+        """
+        INSERT INTO universe (snapshot_date, ticker, cik, name)
+        VALUES (?, ?, ?, ?)
+        """,
+        [date(2024, 1, 2), "AAPL", "0000320193", "Apple"],
+    )
+    with pytest.raises(duckdb.Error):
+        duck_conn.execute(
+            """
+            INSERT INTO universe (snapshot_date, ticker, cik, name)
+            VALUES (?, ?, ?, ?)
+            """,
+            [date(2024, 1, 2), "AAPL", "0000320193", "Apple Duplicate"],
+        )
+
+
+def test_duckdb_minute_bars_ddl_is_idempotent() -> None:
+    ddl_sql = read_sql(DDL / "duckdb_minute_bars.sql")
+    con = duckdb.connect()
+    try:
+        con.execute(ddl_sql)
+        con.execute(ddl_sql)
+
+        tables = {
+            row[0]
+            for row in con.execute(
+                "SELECT table_name FROM duckdb_tables() WHERE NOT internal"
+            ).fetchall()
+        }
+        views = {
+            row[0]
+            for row in con.execute(
+                "SELECT view_name FROM duckdb_views() WHERE NOT internal"
+            ).fetchall()
+        }
+        assert {
+            "bars_1m",
+            "companies",
+            "companies_unmapped",
+            "hf_downloads",
+            "membership_spells",
+            "stored_bar_identity",
+            "ticker_map",
+        }.issubset(tables)
+        assert "bars_1m_in_index" in views
+    finally:
+        con.close()

@@ -14,3 +14,6 @@ CREATE TABLE IF NOT EXISTS ticker_segment (
     UNIQUE (symbol, seg_no),
     CHECK (start_date <= end_date)
 );
+
+CREATE INDEX IF NOT EXISTS idx_ticker_segment_symbol_start
+    ON ticker_segment (symbol, start_date);

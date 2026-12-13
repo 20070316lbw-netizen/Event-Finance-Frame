@@ -1,7 +1,7 @@
 [project]
 name = "event-finance-frame"
 version = "0.1.0"
-description = "Point-in-time daily data and backtesting framework for historical S&P 500 constituents, built on DuckDB"
+description = "Point-in-time market data and backtesting framework for historical S&P 500 constituents, built on DuckDB"
 readme = "README.md"
 authors = [
     { name = "20070316lbw-netizen", email = "244884540+20070316lbw-netizen@users.noreply.github.com" }
@@ -9,7 +9,10 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=2.0.0",
+    "lifelines>=0.30.0",
+    "lightgbm>=4.7.0",
     "loguru>=0.8.0",
+    "lxml>=6.1.3",
     "numpy>=2.5.5",
     "pandas>=3.1.1",
     "pyarrow>=26.0.1",
@@ -18,15 +21,6 @@ dependencies = [
     "yfinance>=1.8.0",
 ]
 
-[project.optional-dependencies]
-mcp = [
-    "mcp>=2.3.0",
-]
-
-[project.scripts]
-eff-mcp = "event_finance_frame.ai.mcp_server:main"
-eff-worker = "event_finance_frame.ai.worker:main"
-eff-ai-init = "event_finance_frame.ai.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.22,<0.13.0"]
@@ -37,6 +31,7 @@ module-name = ["event_finance_frame"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+testpaths = ["test"]
 
 [dependency-groups]
 dev = [

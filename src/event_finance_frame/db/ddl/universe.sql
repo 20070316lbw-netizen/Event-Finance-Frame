@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS universe (
 
     PRIMARY KEY (snapshot_date, ticker)
 );
+
+CREATE INDEX IF NOT EXISTS idx_universe_ticker_snapshot
+    ON universe (ticker, snapshot_date);

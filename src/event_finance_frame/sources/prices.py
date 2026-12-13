@@ -8,10 +8,23 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from itertools import batched
+from zoneinfo import ZoneInfo
 
+import duckdb
 import pandas as pd
 from loguru import logger
+
+from event_finance_frame.config import DDL
+from event_finance_frame.db.operation import read_sql, write_transaction
+
+__all__ = [
+    "get_prices",
+    "load_daily_prices",
+    "refresh_market_calendar",
+    "to_date_ticker_frame",
+]
 
 DateLike = str | date | datetime
 
@@ -23,6 +36,8 @@ _MAX_ATTEMPTS = 3
 _CHUNK_PAUSE_SECONDS = 1.0
 _RETRY_PAUSE_SECONDS = (2.0, 5.0)
 _DOWNLOAD_TIMEOUT = 30
+_DAILY_OVERLAP = timedelta(days=7)
+_MARKET_TIMEZONE = ZoneInfo("America/New_York")
 
 _COLUMN_MAP = {
     "Open": "open",
@@ -276,6 +291,7 @@ def _clean_single(
 
     numeric = [*_NUMERIC_COLUMNS, *extra]
     df[numeric] = df[numeric].apply(pd.to_numeric, errors="coerce")
+    df["volume"] = df["volume"].where(df["volume"].mod(1).eq(0)).astype("Int64")
 
     before = len(df)
     df = df.dropna(subset=["close"])
@@ -288,7 +304,261 @@ def _clean_single(
 
 def _empty_frame(actions: bool) -> pd.DataFrame:
     extra = list(_ACTION_COLUMNS.values()) if actions else []
-    return to_date_ticker_frame(df=pd.DataFrame(columns=[*_OUTPUT_COLUMNS, *extra]))
+    dtypes: dict[str, str] = {
+        "date": "datetime64[ns]",
+        "ticker": "string",
+        "open": "float64",
+        "high": "float64",
+        "low": "float64",
+        "close": "float64",
+        "adj_close": "float64",
+        "volume": "Int64",
+        **dict.fromkeys(extra, "float64"),
+    }
+    empty = pd.DataFrame({col: pd.Series(dtype=dtype) for col, dtype in dtypes.items()})
+    return to_date_ticker_frame(df=empty)
+
+
+def _to_date(value: DateLike) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return pd.Timestamp(value).date()
+
+
+def refresh_market_calendar(
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    manage_transaction: bool = True,
+) -> int:
+    """根据 prices 表开盘日期区间重建连续自然日 market_calendar 表
+
+    Args:
+        conn: 可写的 DuckDB 连接, 需含 prices(date) 表
+        manage_transaction: 是否由本函数管理写事务, 默认 True
+            传入 False 时复用调用方外层事务
+
+    Returns:
+        int: 重建后 market_calendar 表的总行数
+        prices 为空时清空 market_calendar 并返回 0
+
+    Raises:
+        duckdb.Error: 缺少 prices 表或数据库只读
+
+    Example:
+        >>> import duckdb
+        >>> with duckdb.connect() as conn:
+        ...     _ = conn.execute("CREATE TABLE prices(date DATE, ticker VARCHAR, close DOUBLE)")
+        ...     _ = conn.execute("INSERT INTO prices VALUES ('2024-01-05', 'AAPL', 180.0), ('2024-01-08', 'AAPL', 185.0)")
+        ...     refresh_market_calendar(conn)
+        4
+    """
+    ddl_sql = read_sql(DDL / "market_calendar.sql")
+    with write_transaction(conn, manage_transaction=manage_transaction):
+        conn.execute(ddl_sql)
+        conn.execute("DELETE FROM market_calendar")
+        conn.execute(
+            """
+            WITH bounds AS (
+                SELECT min(date) AS min_d, max(date) AS max_d
+                FROM prices
+            ),
+            open_days AS (
+                SELECT DISTINCT date
+                FROM prices
+            ),
+            all_days AS (
+                SELECT CAST(gs.dt AS DATE) AS date
+                FROM bounds,
+                generate_series(bounds.min_d, bounds.max_d, INTERVAL 1 DAY) AS gs(dt)
+                WHERE bounds.min_d IS NOT NULL
+            )
+            INSERT INTO market_calendar (date, weekday, is_open)
+            SELECT
+                a.date,
+                strftime(a.date, '%a') AS weekday,
+                o.date IS NOT NULL AS is_open
+            FROM all_days AS a
+            LEFT JOIN open_days AS o USING (date)
+            ORDER BY a.date
+            """
+        )
+        row = conn.execute("SELECT COUNT(*) FROM market_calendar").fetchone()
+    return int(row[0]) if row is not None else 0
+
+
+def load_daily_prices(
+    conn: duckdb.DuckDBPyConnection,
+    tickers: str | Sequence[str],
+    *,
+    start: DateLike = date(2010, 1, 1),
+    end: DateLike | None = None,
+    progress: bool = True,
+) -> int:
+    """增量抓取 Yahoo 日频行情并按复权比例衔接写入 prices 与 market_calendar
+
+    Args:
+        conn: 可写的 DuckDB 连接
+        tickers: 单个股票代码或代码序列
+        start: 首次回填起始日期(含), 默认 2010-01-01
+        end: 结束日期(不含), 默认 None 表示美东当天
+        progress: 是否显示下载进度条, 默认 True
+
+    Returns:
+        int: 本次新增写入 prices 的行数
+        同时会按 prices 最新日期区间刷新 market_calendar
+
+    Raises:
+        ValueError: start 不早于 end 或行情字段校验失败
+        duckdb.Error: 数据库只读或写入失败
+
+    Example:
+        >>> import duckdb
+        >>> with duckdb.connect() as conn:
+        ...     load_daily_prices(conn, [], progress=False)
+        0
+    """
+    raw_tickers = [tickers] if isinstance(tickers, str) else list(tickers)
+    ticker_list = list(dict.fromkeys(t for t in raw_tickers if t))
+    if not ticker_list:
+        return 0
+
+    start_day = _to_date(start)
+    end_day = (
+        _to_date(end) if end is not None else datetime.now(_MARKET_TIMEZONE).date()
+    )
+    if start_day >= end_day:
+        raise ValueError("start 必须早于 end")
+
+    conn.execute(read_sql(DDL / "prices.sql"))
+    latest = dict(
+        conn.execute(
+            """
+            SELECT ticker, max(date)
+            FROM prices
+            WHERE ticker IN (SELECT unnest(?::VARCHAR[]))
+              AND date < ?
+            GROUP BY ticker
+            """,
+            [ticker_list, end_day],
+        ).fetchall()
+    )
+    groups: dict[date, list[str]] = {}
+    for ticker in ticker_list:
+        last = latest.get(ticker)
+        batch_start = max(start_day, last - _DAILY_OVERLAP) if last else start_day
+        groups.setdefault(batch_start, []).append(ticker)
+
+    conn.execute(
+        """
+        CREATE OR REPLACE TEMP TABLE yahoo_daily AS
+        SELECT *, NULL::DOUBLE AS dividends, NULL::DOUBLE AS stock_splits
+        FROM prices
+        LIMIT 0
+        """
+    )
+    inserted = 0
+    try:
+        for batch_start, symbols in sorted(groups.items()):
+            for batch in batched(symbols, _CHUNK_SIZE):
+                bars = get_prices(
+                    list(batch),
+                    batch_start,
+                    end_day,
+                    actions=True,
+                    progress=progress,
+                )
+                if bars.empty:
+                    continue
+                conn.register("_yahoo_batch", bars.reset_index())
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO yahoo_daily BY NAME
+                        SELECT
+                            CAST(date AS DATE) AS date,
+                            CAST(ticker AS VARCHAR) AS ticker,
+                            CAST(open AS DOUBLE) AS open,
+                            CAST(high AS DOUBLE) AS high,
+                            CAST(low AS DOUBLE) AS low,
+                            CAST(close AS DOUBLE) AS close,
+                            CAST(adj_close AS DOUBLE) AS adj_close,
+                            CAST(volume AS BIGINT) AS volume,
+                            CAST(dividends AS DOUBLE) AS dividends,
+                            CAST(stock_splits AS DOUBLE) AS stock_splits
+                        FROM _yahoo_batch
+                        WHERE CAST(date AS DATE) >= ?
+                          AND CAST(date AS DATE) < ?
+                          AND close > 0
+                          AND (volume IS NULL OR volume >= 0)
+                        """,
+                        [batch_start, end_day],
+                    )
+                finally:
+                    conn.unregister("_yahoo_batch")
+
+        row = conn.execute("SELECT COUNT(*) FROM yahoo_daily").fetchone()
+        if not row or row[0] == 0:
+            logger.warning("Yahoo 未返回任何可用日频行情")
+            return 0
+
+        with write_transaction(conn):
+            conn.execute(
+                """
+                CREATE OR REPLACE TEMP TABLE new_yahoo_daily AS
+                WITH scale AS (
+                    SELECT
+                        y.ticker,
+                        arg_max(p.adj_close / y.adj_close, y.date) AS ratio
+                    FROM yahoo_daily AS y
+                    JOIN prices AS p USING (date, ticker)
+                    WHERE y.adj_close > 0 AND p.adj_close > 0
+                    GROUP BY y.ticker
+                ),
+                split_adjustment AS (
+                    SELECT
+                        *,
+                        coalesce(
+                            product(nullif(stock_splits, 0)) OVER (
+                                PARTITION BY ticker ORDER BY date DESC
+                                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                            ),
+                            1.0
+                        ) AS later_splits
+                    FROM yahoo_daily
+                )
+                SELECT
+                    y.date,
+                    y.ticker,
+                    y.open * y.later_splits AS open,
+                    y.high * y.later_splits AS high,
+                    y.low * y.later_splits AS low,
+                    y.close * y.later_splits AS close,
+                    y.adj_close * coalesce(s.ratio, 1.0) AS adj_close,
+                    y.volume
+                FROM split_adjustment AS y
+                LEFT JOIN scale AS s USING (ticker)
+                ANTI JOIN prices AS p USING (date, ticker)
+                """
+            )
+            cnt_row = conn.execute("SELECT COUNT(*) FROM new_yahoo_daily").fetchone()
+            inserted = int(cnt_row[0]) if cnt_row is not None else 0
+            if inserted > 0:
+                conn.execute(
+                    """
+                    INSERT INTO prices BY NAME
+                    SELECT date, ticker, open, high, low, close, adj_close, volume
+                    FROM new_yahoo_daily
+                    """
+                )
+            refresh_market_calendar(conn, manage_transaction=False)
+    finally:
+        conn.execute("DROP TABLE IF EXISTS new_yahoo_daily")
+        conn.execute("DROP TABLE IF EXISTS yahoo_daily")
+
+    logger.info(f"日频行情写入完成: prices 新增 {inserted:,} 行")
+    return inserted
 
 
 if __name__ == "__main__":
