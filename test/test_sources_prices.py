@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+from datetime import date
+
+import duckdb
 import pandas as pd
 import pytest
 import yfinance as yf
 
+from event_finance_frame.config import DDL
+from event_finance_frame.db.operation import read_sql
 from event_finance_frame.sources import prices
-from event_finance_frame.sources.prices import get_prices, to_date_ticker_frame
+from event_finance_frame.sources.prices import (
+    get_prices,
+    load_daily_prices,
+    refresh_market_calendar,
+    to_date_ticker_frame,
+)
 
 
 def test_to_date_ticker_frame_sorts_and_validates() -> None:
@@ -215,3 +225,25 @@ def test_get_prices_empty_tickers_and_chunking(monkeypatch: pytest.MonkeyPatch) 
     assert calls == [["A", "B"], ["C"]]
     assert pauses == [prices._CHUNK_PAUSE_SECONDS]
     assert len(chunked) == 3
+
+
+def test_refresh_market_calendar_empty_and_load_daily_prices_date_validation(
+    duck_conn: duckdb.DuckDBPyConnection,
+) -> None:
+    duck_conn.execute(read_sql(DDL / "prices.sql"))
+    duck_conn.execute(read_sql(DDL / "market_calendar.sql"))
+    duck_conn.execute(
+        "INSERT INTO market_calendar VALUES ('2024-01-02', 'Tue', TRUE)"
+    )
+
+    assert refresh_market_calendar(duck_conn) == 0
+    assert duck_conn.execute("SELECT COUNT(*) FROM market_calendar").fetchone() == (0,)
+
+    with pytest.raises(ValueError, match="start 必须早于 end"):
+        load_daily_prices(
+            duck_conn, ["AAPL"], start=date(2024, 1, 5), end=date(2024, 1, 5), progress=False
+        )
+    with pytest.raises(ValueError, match="start 必须早于 end"):
+        load_daily_prices(
+            duck_conn, ["AAPL"], start=date(2024, 1, 6), end=date(2024, 1, 5), progress=False
+        )

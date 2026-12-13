@@ -28,8 +28,8 @@ class EventFinanceError(Exception):
     ```python
     raise EventFinanceError(
         SourcesErrorCode.INVALID_FORMAT,
-        "SEC 数据缺少 facts 字段",
-        capability="load_companyfacts",
+        "财报日历缺少 filed 字段",
+        capability="load_filing_calendar",
     )
     ```
     """

@@ -1,12 +1,12 @@
 CREATE TABLE IF NOT EXISTS universe (
     snapshot_date DATE NOT NULL,
-    ticker TEXT NOT NULL,
+    ticker VARCHAR NOT NULL,
 
-    cik TEXT NOT NULL,
-    name TEXT NOT NULL,
-    exchange TEXT,
-    sic TEXT,
-    sub_industry TEXT,
+    cik VARCHAR NOT NULL,
+    name VARCHAR NOT NULL,
+    exchange VARCHAR,
+    sic VARCHAR,
+    sub_industry VARCHAR,
 
     PRIMARY KEY (snapshot_date, ticker)
 );

@@ -36,13 +36,13 @@ def test_event_finance_error_formatting() -> None:
     err_with_cap = EventFinanceError(
         _DemoErrorCode.MISSING_FIELD,
         "缺少必填字段",
-        capability="load_companyfacts",
+        capability="load_filing_calendar",
     )
     assert err_with_cap.code == _DemoErrorCode.MISSING_FIELD
-    assert err_with_cap.capability == "load_companyfacts"
+    assert err_with_cap.capability == "load_filing_calendar"
     assert (
         str(err_with_cap)
-        == "[MISSING_FIELD] 缺少必填字段 (capability=load_companyfacts)"
+        == "[MISSING_FIELD] 缺少必填字段 (capability=load_filing_calendar)"
     )
 
 
@@ -120,16 +120,21 @@ def test_config_paths_and_ddl_files() -> None:
         config.VIEW,
         config.SOURCES,
         config.DATA,
+        config.DUCKDB_PATH,
+        config.PARQUET_DIR,
+        config.COMPANY_FACTS_ZIP,
+        config.MINUTE_BARS_DB,
         config.LOGGER_DIR,
     ):
         assert path.is_relative_to(config.ROOT)
 
     assert config.DDL.is_dir()
     expected_ddls = {
-        "fundamental_instant.sql",
-        "fundamental_period.sql",
+        "duckdb_minute_bars.sql",
+        "filing_calendar.sql",
         "market_calendar.sql",
         "prices.sql",
+        "sp500_index.sql",
         "ticker_segment.sql",
         "universe.sql",
     }

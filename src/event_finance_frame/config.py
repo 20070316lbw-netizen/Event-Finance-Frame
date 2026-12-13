@@ -16,8 +16,8 @@ VIEW = DB / "view"
 SOURCES = SRC / "sources"
 DATA = ROOT / "data"
 DUCKDB_PATH = DATA / "lab.duckdb"
-DB_STORAGE = "postgresql:///eff_lab"
-TEST_DB = "postgresql:///eff_test"
+PARQUET_DIR = DATA / "parquet"
+MINUTE_BARS_DB = DATA / "minute_bars.duckdb"
 STOCKS_CSV_DIR = (
     DATA / "stocks_csv"
 )  # Dolt 导出的原始 CSV 目录 (ohlcv/dividend/split/symbol)

@@ -7,17 +7,22 @@ import os
 import re
 import time
 from collections.abc import Iterable, Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http.client import IncompleteRead
+from itertools import batched
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 
 import duckdb
 import pandas as pd
 from loguru import logger
+
+from event_finance_frame.config import DDL
+from event_finance_frame.db.operation import read_sql, write_transaction
 
 DateLike = date | str | pd.Timestamp
 
@@ -26,6 +31,7 @@ __all__ = [
     "MissingMinuteApiKeyError",
     "fetch_minute_symbols",
     "iter_minute_bars",
+    "load_minute_bars",
     "normalize_minute_tickers",
     "resolve_minute_api_key",
 ]
@@ -36,6 +42,7 @@ _USER_AGENT = "EventFinanceFrame/0.1"
 _MARKET_TIMEZONE = "America/New_York"
 _MAX_ATTEMPTS = 3
 _DOWNLOAD_INTERVAL = 0.7
+_MINUTE_RECHECK = timedelta(days=6)
 _OHLCV = ["open", "high", "low", "close", "volume"]
 
 
@@ -249,3 +256,360 @@ def _normalize_bars(
     bars = bars.sort_index()
     bars.attrs["available_last_date"] = dates.max().date() if not dates.empty else None
     return bars
+
+
+def _ensure_minute_storage(conn: duckdb.DuckDBPyConnection) -> None:
+    existing = {
+        row[0]
+        for row in conn.execute(
+            """
+            SELECT table_name
+            FROM information_schema.tables
+            WHERE table_catalog = current_database()
+              AND table_schema = 'main'
+            """
+        ).fetchall()
+    }
+    if {"bars_1m", "hf_downloads", "stored_bar_identity"}.issubset(existing):
+        if "bars_1m_in_index" not in existing:
+            conn.execute(
+                """
+                CREATE OR REPLACE VIEW bars_1m_in_index AS
+                SELECT *
+                FROM bars_1m
+                WHERE spell_id IS NOT NULL
+                """
+            )
+        return
+    conn.execute(read_sql(DDL / "duckdb_minute_bars.sql"))
+
+
+def load_minute_bars(
+    conn: duckdb.DuckDBPyConnection,
+    tickers: str | Iterable[str] | None = None,
+    *,
+    start: DateLike = DEFAULT_MINUTE_START,
+    through: DateLike | None = None,
+    api_key: str | None = None,
+    only_changed: bool = True,
+    batch_size: int = 20,
+) -> dict[str, int]:
+    """从 HF Data Library 增量或全量同步分钟行情到 DuckDB 的 bars_1m 与 hf_downloads
+
+    Args:
+        conn: 可写的分钟线 DuckDB 连接
+        tickers: 单个或一组 HF 代码, 默认 None 时读取 hf_downloads 中已跟踪的全部代码
+        start: 起始日期(含), 默认 2022-03-07
+        through: 结束日期(含), only_changed 为 True 且传 None 时取美东当天
+        api_key: HF 密钥, 默认依次读取 HF_API_KEY 与 HF_DATA_API_KEY
+        only_changed: 是否依据远端文件版本跳过未更新代码, 默认 True
+        batch_size: 单批合并写入的代码数, 默认 20
+
+    Returns:
+        dict[str, int]: 包含 tickers, changed_bars, unchanged, unavailable, pending 五个统计字段
+        仅对有增删改的分钟线执行 MERGE/INSERT, 并通过 stored_bar_identity 补全身份字段
+
+    Raises:
+        ValueError: 日期范围, 代码格式, batch_size 或文件字段无效
+        MissingMinuteApiKeyError: only_changed 为 False 且缺少 HF 密钥
+        OSError: 请求失败或认证失败
+        duckdb.Error: 读取 Parquet 或写入 DuckDB 失败
+
+    Example:
+        >>> import duckdb
+        >>> with duckdb.connect() as conn:
+        ...     load_minute_bars(conn, [])
+        {'tickers': 0, 'changed_bars': 0, 'unchanged': 0, 'unavailable': 0, 'pending': 0}
+    """
+    if type(batch_size) is not int or batch_size < 1:
+        raise ValueError("batch_size 必须为正整数")
+
+    _ensure_minute_storage(conn)
+
+    if tickers is None:
+        symbols = [
+            row[0]
+            for row in conn.execute(
+                "SELECT hf_ticker FROM hf_downloads ORDER BY hf_ticker"
+            ).fetchall()
+        ]
+    else:
+        symbols = normalize_minute_tickers(tickers)
+
+    if not symbols:
+        return {
+            "tickers": 0,
+            "changed_bars": 0,
+            "unchanged": 0,
+            "unavailable": 0,
+            "pending": 0,
+        }
+
+    start_day = _normalize_date(start)
+    if through is not None:
+        through_day: date | None = _normalize_date(through)
+    elif only_changed:
+        through_day = datetime.now(ZoneInfo(_MARKET_TIMEZONE)).date()
+    else:
+        through_day = None
+
+    if through_day is not None and through_day < start_day:
+        raise ValueError("through 不能早于 start")
+
+    refreshes: dict[str, tuple[object, object, date, date]] | None = None
+    unchanged = 0
+    unavailable = 0
+
+    if only_changed:
+        assert through_day is not None
+        catalog = fetch_minute_symbols()
+        previous = {
+            row[0]: row[1:]
+            for row in conn.execute(
+                """
+                SELECT hf_ticker, remote_last_modified, remote_size_bytes,
+                       through_date, available_last_date, first_date, last_bar_date
+                FROM hf_downloads
+                """
+            ).fetchall()
+        }
+        refreshes = {}
+        for ticker in symbols:
+            entry = catalog.get(ticker)
+            if entry is None:
+                unavailable += 1
+                continue
+            version = (entry.get("last_modified"), entry.get("size_bytes"))
+            old = previous.get(ticker)
+            first = start_day
+            replace_from = first
+            if old is not None:
+                previous_version = old[:2]
+                checked, available, first, last = old[2:]
+                covered = through_day <= checked or (
+                    available is not None and available <= checked
+                )
+                if covered and None not in version and previous_version == version:
+                    unchanged += 1
+                    continue
+                replace_from = max(first, (last or first) - _MINUTE_RECHECK)
+            refreshes[ticker] = (
+                version[0],
+                version[1],
+                first,
+                min(through_day, replace_from),
+            )
+
+        if not refreshes:
+            return {
+                "tickers": 0,
+                "changed_bars": 0,
+                "unchanged": unchanged,
+                "unavailable": unavailable,
+                "pending": 0,
+            }
+
+        try:
+            key = resolve_minute_api_key(api_key)
+        except MissingMinuteApiKeyError as error:
+            logger.warning("HF 分钟行情有 {} 个代码待下载, {}", len(refreshes), error)
+            return {
+                "tickers": 0,
+                "changed_bars": 0,
+                "unchanged": unchanged,
+                "unavailable": unavailable,
+                "pending": len(refreshes),
+            }
+        target_symbols = list(refreshes)
+    else:
+        key = resolve_minute_api_key(api_key)
+        target_symbols = symbols
+
+    total_tickers = 0
+    total_changed = 0
+    for batch in batched(target_symbols, batch_size):
+        batch_list = list(batch)
+        batch_start = (
+            min(refreshes[t][3] for t in batch_list)
+            if refreshes is not None
+            else start_day
+        )
+        conn.execute(
+            """
+            CREATE OR REPLACE TEMP TABLE incoming_minute_bars AS
+            SELECT datetime, hf_ticker, open, high, low, close, volume, source
+            FROM bars_1m
+            LIMIT 0;
+
+            CREATE OR REPLACE TEMP TABLE minute_refresh_windows (
+                hf_ticker VARCHAR,
+                start_date DATE
+            );
+            """
+        )
+        try:
+            received: list[tuple[str, date]] = []
+            checkpoints: list[
+                tuple[str, object, object, date, date | None, date | None, object]
+            ] = []
+            for ticker, bars in iter_minute_bars(
+                batch_list, batch_start, through_day, api_key=key
+            ):
+                refresh = refreshes[ticker] if refreshes is not None else None
+                replace_from = refresh[3] if refresh is not None else start_day
+                conn.register("_downloaded_minute_bars", bars.reset_index())
+                try:
+                    conn.execute(
+                        """
+                        INSERT INTO incoming_minute_bars
+                        SELECT
+                            CAST(datetime AS TIMESTAMP),
+                            ?,
+                            CAST(open AS DOUBLE),
+                            CAST(high AS DOUBLE),
+                            CAST(low AS DOUBLE),
+                            CAST(close AS DOUBLE),
+                            CAST(volume AS BIGINT),
+                            CAST(source AS VARCHAR)
+                        FROM _downloaded_minute_bars
+                        WHERE CAST(datetime AS TIMESTAMP) >= CAST(? AS TIMESTAMP)
+                        """,
+                        [ticker, replace_from],
+                    )
+                finally:
+                    conn.unregister("_downloaded_minute_bars")
+                received.append((ticker, replace_from))
+                if refresh is not None:
+                    last = bars.index.max().date() if not bars.empty else None
+                    checkpoints.append(
+                        (
+                            ticker,
+                            refresh[0],
+                            refresh[1],
+                            refresh[2],
+                            through_day,
+                            last,
+                            bars.attrs.get("available_last_date"),
+                        )
+                    )
+
+            if received:
+                with write_transaction(conn):
+                    conn.executemany(
+                        "INSERT INTO minute_refresh_windows VALUES (?, ?)", received
+                    )
+                    changed = _merge_minute_bars(conn, batch_start, through_day)
+                    if checkpoints:
+                        conn.executemany(
+                            "DELETE FROM hf_downloads WHERE hf_ticker = ?",
+                            [(row[0],) for row in checkpoints],
+                        )
+                        conn.executemany(
+                            "INSERT INTO hf_downloads VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            checkpoints,
+                        )
+                total_tickers += len(received)
+                total_changed += changed
+        finally:
+            conn.execute("DROP TABLE IF EXISTS minute_bar_changes")
+            conn.execute("DROP TABLE IF EXISTS minute_refresh_windows")
+            conn.execute("DROP TABLE IF EXISTS incoming_minute_bars")
+
+    return {
+        "tickers": total_tickers,
+        "changed_bars": total_changed,
+        "unchanged": unchanged,
+        "unavailable": unavailable,
+        "pending": len(target_symbols) - total_tickers,
+    }
+
+
+def _merge_minute_bars(
+    conn: duckdb.DuckDBPyConnection,
+    start: date,
+    through: date | None,
+) -> int:
+    conn.execute(
+        """
+        CREATE OR REPLACE TEMP TABLE minute_bar_changes AS
+        WITH previous AS (
+            SELECT b.*
+            FROM bars_1m AS b
+            SEMI JOIN minute_refresh_windows AS w
+              ON b.hf_ticker = w.hf_ticker
+             AND b.datetime >= CAST(w.start_date AS TIMESTAMP)
+            WHERE b.datetime >= CAST(? AS TIMESTAMP)
+              AND b.datetime < coalesce(CAST(? AS DATE) + INTERVAL 1 DAY, TIMESTAMP 'infinity')
+        )
+        SELECT
+            datetime,
+            hf_ticker,
+            fresh.open,
+            fresh.high,
+            fresh.low,
+            fresh.close,
+            fresh.volume,
+            fresh.source,
+            fresh.datetime IS NULL AS removed,
+            old.datetime IS NULL AS added
+        FROM incoming_minute_bars AS fresh
+        FULL OUTER JOIN previous AS old USING (datetime, hf_ticker)
+        WHERE fresh.datetime IS NULL
+           OR old.datetime IS NULL
+           OR (fresh.open, fresh.high, fresh.low, fresh.close, fresh.volume, fresh.source)
+              IS DISTINCT FROM (old.open, old.high, old.low, old.close, old.volume, old.source)
+        """,
+        [start, through],
+    )
+    count_row = conn.execute(
+        "SELECT count(*), count(*) FILTER (WHERE NOT added) FROM minute_bar_changes"
+    ).fetchone()
+    changed = int(count_row[0]) if count_row is not None else 0
+    existing = int(count_row[1]) if count_row is not None else 0
+
+    if existing:
+        conn.execute(
+            """
+            MERGE INTO bars_1m AS b
+            USING (FROM minute_bar_changes WHERE NOT added) AS c
+            ON b.datetime = c.datetime
+               AND b.hf_ticker = c.hf_ticker
+               AND b.datetime >= CAST(? AS TIMESTAMP)
+               AND b.datetime < coalesce(CAST(? AS DATE) + INTERVAL 1 DAY, TIMESTAMP 'infinity')
+            WHEN MATCHED AND c.removed THEN DELETE
+            WHEN MATCHED THEN UPDATE SET
+                open = c.open,
+                high = c.high,
+                low = c.low,
+                close = c.close,
+                volume = c.volume,
+                source = c.source
+            """,
+            [start, through],
+        )
+
+    conn.execute(
+        """
+        INSERT INTO bars_1m BY NAME
+        SELECT
+            b.datetime,
+            coalesce(i.ticker, b.hf_ticker) AS ticker,
+            b.hf_ticker,
+            i.cik,
+            i.spell_id,
+            b.open,
+            b.high,
+            b.low,
+            b.close,
+            b.volume,
+            b.source
+        FROM minute_bar_changes AS b
+        LEFT JOIN stored_bar_identity AS i
+          ON b.hf_ticker = i.hf_ticker
+         AND CAST(b.datetime AS DATE) = i.bar_date
+        WHERE b.added
+        ORDER BY b.datetime, b.hf_ticker
+        """
+    )
+    conn.execute("DROP TABLE IF EXISTS minute_bar_changes")
+    return changed

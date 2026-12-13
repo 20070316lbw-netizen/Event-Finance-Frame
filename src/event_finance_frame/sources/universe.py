@@ -10,9 +10,14 @@ from datetime import date
 from io import StringIO
 from urllib.request import Request, urlopen
 
+import duckdb
 import pandas as pd
+from loguru import logger
 
-__all__ = ["UNIVERSE_COLUMNS", "fetch_sp500_universe"]
+from event_finance_frame.config import DDL
+from event_finance_frame.db.operation import read_sql, write_transaction
+
+__all__ = ["UNIVERSE_COLUMNS", "fetch_sp500_universe", "load_universe_snapshot"]
 
 # 列名和列顺序与 db/ddl/universe.sql 一致
 UNIVERSE_COLUMNS = [
@@ -39,7 +44,7 @@ def fetch_sp500_universe(snapshot_date: date | None = None) -> pd.DataFrame:
         pd.DataFrame: RangeIndex, 按 ticker 升序排列, 列为 UNIVERSE_COLUMNS
         snapshot_date 为 datetime64, 整列相同
         ticker 将点号替换为连字符, 如 BRK.B 转为 BRK-B
-        cik 补零到 10 位字符串, 与 SEC companyfacts 文件名一致
+        cik 补零到 10 位字符串, 与 SEC CIK 编号格式一致
         exchange, sic 页面不提供, 为空值, 留给后续 SEC 数据补齐
 
     Raises:
@@ -92,6 +97,66 @@ def fetch_sp500_universe(snapshot_date: date | None = None) -> pd.DataFrame:
 
     universe = universe.loc[:, UNIVERSE_COLUMNS]
     return universe.sort_values("ticker").reset_index(drop=True)
+
+
+def load_universe_snapshot(
+    conn: duckdb.DuckDBPyConnection,
+    snapshot_date: date | None = None,
+) -> pd.DataFrame:
+    """抓取最新标普 500 成分快照并幂等写入 universe 表
+
+    Args:
+        conn: 可写的 DuckDB 连接
+        snapshot_date: 快照日期, 默认 None 表示使用本地当天日期
+
+    Returns:
+        pd.DataFrame: 本次抓取并写入的成分快照, 列为 UNIVERSE_COLUMNS
+
+    Raises:
+        urllib.error.URLError: 页面请求失败
+        TimeoutError: 请求超过 15 秒
+        ValueError: 页面解析失败或 CIK 缺失
+        duckdb.Error: 建表或写入数据库失败
+
+    Example:
+        >>> from datetime import date
+        >>> import duckdb
+        >>> with duckdb.connect() as conn:  # doctest: +SKIP
+        ...     df = load_universe_snapshot(conn, snapshot_date=date(2026, 12, 1))
+        ...     len(df) > 0
+        True
+    """
+    snap_day = snapshot_date or date.today()
+    snapshot = fetch_sp500_universe(snapshot_date=snap_day)
+    ddl_sql = read_sql(DDL / "universe.sql")
+
+    conn.register("_stage_universe", snapshot)
+    try:
+        with write_transaction(conn):
+            conn.execute(ddl_sql)
+            conn.execute("DELETE FROM universe WHERE snapshot_date = ?", [snap_day])
+            conn.execute(
+                """
+                INSERT INTO universe (
+                    snapshot_date, ticker, cik, name, exchange, sic, sub_industry
+                )
+                SELECT
+                    CAST(snapshot_date AS DATE),
+                    CAST(ticker AS VARCHAR),
+                    CAST(cik AS VARCHAR),
+                    CAST(name AS VARCHAR),
+                    CAST(exchange AS VARCHAR),
+                    CAST(sic AS VARCHAR),
+                    CAST(sub_industry AS VARCHAR)
+                FROM _stage_universe
+                ORDER BY ticker
+                """
+            )
+    finally:
+        conn.unregister("_stage_universe")
+
+    logger.info(f"成分快照写入完成: universe {snap_day} 共 {len(snapshot)} 行")
+    return snapshot
 
 
 if __name__ == "__main__":

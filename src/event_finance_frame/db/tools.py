@@ -1,38 +1,49 @@
 from __future__ import annotations
 
-import psycopg
+from collections.abc import Sequence
+
+import duckdb
 from loguru import logger
-from psycopg import sql
 
 
 def explain(
-    conn: psycopg.Connection,
+    conn: duckdb.DuckDBPyConnection,
     query: str,
-    params: tuple | None = None,
+    params: Sequence[object] | None = None,
     label: str = "EXPLAIN",
 ) -> list[str]:
-    """PostgreSQL 查询执行计划分析工具
+    """DuckDB 查询执行计划分析工具
 
-    EXPLAIN: 不返回查询结果, 而是返回执行计划 (数据库打算怎么找数据)
-    ANALYZE: 真的执行一遍查询, 记录实际耗时和实际读到的行数
-    BUFFERS: 统计读了多少数据页 (8KB 一页), shared hit 是内存缓存, read 是磁盘
-
-    注意 ANALYZE 会真的执行语句, 对 INSERT/UPDATE/DELETE 要放进事务并回滚
+    EXPLAIN ANALYZE 会实际执行一次查询并返回各算子耗时与处理行数
+    对写入或删除语句使用前请确保处于可回滚事务中
 
     Args:
-        conn: PostgreSQL 数据库连接
+        conn: DuckDB 数据库连接
         query: 待分析的 SQL, 必须是可信文本
-        params: SQL 参数
-        label: 实验标签, 用于区分不同测试
+        params: 可选 SQL 参数序列, 默认 None
+        label: 日志标签, 用于区分不同查询分析, 默认 "EXPLAIN"
 
     Returns:
-        执行计划文本, 每行一个元素
-    """
-    statement = sql.SQL("EXPLAIN (ANALYZE, BUFFERS) {}").format(sql.SQL(query))
+        list[str]: 执行计划文本, 每行一个元素
 
-    with conn.cursor() as cur:
-        cur.execute(statement, params)
-        plan = [row[0] for row in cur.fetchall()]
+    Raises:
+        duckdb.Error: SQL 语法错误或执行失败
+
+    Example:
+        >>> with duckdb.connect() as conn:
+        ...     lines = explain(conn, "SELECT 1 AS x", label="PROBE")
+        ...     bool(lines)
+        True
+    """
+    statement = f"EXPLAIN ANALYZE {query}"
+    rows = (
+        conn.execute(statement, list(params)).fetchall()
+        if params is not None
+        else conn.execute(statement).fetchall()
+    )
+    plan: list[str] = []
+    for _, value in rows:
+        plan.extend(str(value).splitlines())
 
     logger.info("===== {} =====\n{}", label, "\n".join(plan))
     return plan

@@ -12,6 +12,8 @@ from lxml import html
 
 from event_finance_frame.config import DDL
 
+__all__ = ["load_sp500_index"]
+
 _FRED_TABLE = "https://fred.stlouisfed.org/data/SP500"
 
 
