@@ -21,9 +21,12 @@ data/parquet/
 data/*.duckdb
 data/*.duckdb.wal
 
+.zip
+
+
 # Model checkpoints
 *.pt
 
 # Backtest logs
 logs/
-
+data.zip
