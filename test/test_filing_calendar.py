@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import duckdb
 import pytest
 
-from event_finance_frame.factors import build_filing_features
+from event_finance_frame.factors import filing
 from event_finance_frame.sources.filing_calendar import (
     FILING_CALENDAR_COLUMNS,
     load_filing_calendar,
@@ -353,10 +353,10 @@ def test_build_filing_features_asof_alignment_and_pit(
         ],
     )
 
-    result = build_filing_features(duck_conn).fetchall()
+    result = filing.FilingFactor(duck_conn, strict=False, forms=None).align().fetchall()
     assert result == [
         # 首次披露前
-        (date(2024, 2, 1), "AAPL", "0000320193", None, None, None, None, False),
+        (date(2024, 2, 1), "AAPL", "0000320193", None, None, None, None, None, False),
         # 披露当日: 同一天多份 accn 归并为单行, 不重复
         (
             date(2024, 2, 2),
@@ -366,10 +366,11 @@ def test_build_filing_features_asof_alignment_and_pit(
             "10-Q",
             date(2023, 12, 30),
             0,
+            None,
             True,
         ),
         # 无 universe 映射
-        (date(2024, 2, 2), "NO_UNI", None, None, None, None, None, False),
+        (date(2024, 2, 2), "NO_UNI", None, None, None, None, None, None, False),
         # 披露后数日: 仍指向 2024-02-02, 未受 2024-05-03 未来披露污染
         (
             date(2024, 2, 5),
@@ -379,6 +380,15 @@ def test_build_filing_features_asof_alignment_and_pit(
             "10-Q",
             date(2023, 12, 30),
             3,
+            None,
             False,
         ),
     ]
+    # 严格事前模式 (date > filed): 披露当日尚未可见
+    strict_days = (
+        filing.FilingFactor(duck_conn, strict=True)
+        .align()
+        .select("days_since_filing")
+        .fetchall()
+    )
+    assert strict_days == [(None,), (None,), (None,), (3,)]

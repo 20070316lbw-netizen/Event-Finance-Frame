@@ -105,3 +105,27 @@ def read_sql(sql: str | Path) -> str:
         True
     """
     return Path(sql).read_text(encoding="utf-8")
+
+
+def get_parquet(
+    conn: duckdb.DuckDBPyConnection,
+    path: str | Path,
+    sql: str = "SELECT * FROM read_parquet($path)",
+    **params,
+) -> duckdb.DuckDBPyRelation:
+    """使用 SQL 直接查询 Parquet 文件或目录
+
+    使用方法:
+        price = get_parquet(conn, DATA / "price.parquet")
+        price.show()
+    """
+
+    path = Path(path)
+
+    if path.is_dir():
+        path = path / "**" / "*.parquet"
+
+    return conn.sql(
+        sql,
+        params={"path": str(path), **params},
+    )
