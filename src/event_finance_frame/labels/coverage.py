@@ -8,17 +8,17 @@ __all__ = ["CoverageLabel"]
 
 
 class CoverageLabel:
-    """基于预测区间上下界 [lower, upper] 的终点覆盖、路径安全与假突破标签计算器
+    """基于预测区间上下界 [lower, upper] 的终点覆盖, 路径安全与假突破标签计算器
 
     处理流程:
-        初始化: 保存预测下界 lower、上界 upper, 并预计算两者均非空的有效性掩码 _bounds_ok
+        初始化: 保存预测下界 lower, 上界 upper, 并预计算两者均非空的有效性掩码 _bounds_ok
         各方法基于同一组区间对输入序列做逐点布尔判断, 任一输入缺失时返回 pandas 可空布尔 <NA>
 
     方法:
         terminal_covered(terminal): 持有期终点收益是否落在闭区间 [lower, upper] 内
         path_safe(path_min, path_max): 持有期全路径极值是否始终保持在闭区间 [lower, upper] 内
-        whipsaw(terminal, path_min, path_max): 是否为"途中越界、终点回到区间内"的假突破样本
-        all(terminal, path_min, path_max): 一次性返回 terminal_covered、path_safe 与 whipsaw 三列宽表
+        whipsaw(terminal, path_min, path_max): 是否为 "途中越界, 终点回到区间内" 的假突破样本
+        summary(terminal, path_min, path_max): 一次性返回 terminal_covered, path_safe 与 whipsaw 三列宽表
     """
 
     def __init__(self, lower: pd.Series, upper: pd.Series) -> None:
@@ -111,7 +111,7 @@ class CoverageLabel:
         ok = term.notna() & safe.notna()
         return (term & ~safe).where(ok).rename(name)
 
-    def all(
+    def summary(
         self,
         terminal: pd.Series,
         path_min: pd.Series,
@@ -131,7 +131,7 @@ class CoverageLabel:
             ValueError: 索引无法对齐
 
         Example:
-            >>> CoverageLabel(pd.Series([-0.02]), pd.Series([0.02])).all(pd.Series([0.01]), pd.Series([-0.03]), pd.Series([0.02])).iloc[0].tolist()
+            >>> CoverageLabel(pd.Series([-0.02]), pd.Series([0.02])).summary(pd.Series([0.01]), pd.Series([-0.03]), pd.Series([0.02])).iloc[0].tolist()
             [True, False, True]
         """
         term = self.terminal_covered(terminal)

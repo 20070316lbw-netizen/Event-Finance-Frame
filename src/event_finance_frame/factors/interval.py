@@ -26,7 +26,7 @@ def interval_features(
         horizon: 持有期交易日数, 默认 5
 
     Returns:
-        pd.DataFrame: 沿用 lower 索引的宽表, 列为 aci_width, interval_skew_asym, dist_lower_norm
+        pd.DataFrame: 沿用 lower 索引的宽表, 列为 interval_width, interval_skew_asym, dist_lower_norm
 
     Raises:
         ValueError: horizon 非正
@@ -36,12 +36,14 @@ def interval_features(
         >>> interval_features(s(-0.02), s(0.04), s(0.01), s(0.01)).round(3).values.tolist()
         [[0.06, 0.0, 0.894]]
     """
+    if horizon < 1:
+        raise ValueError("horizon 必须为正整数")
     width = upper - lower
     skew = ((upper - median) - (median - lower)) / width.clip(lower=1e-4)
     dist_lower = -lower / (vol_w * np.sqrt(horizon)).clip(lower=1e-4)
     return pd.DataFrame(
         {
-            "aci_width": width,
+            "interval_width": width,
             "interval_skew_asym": skew,
             "dist_lower_norm": dist_lower,
         },

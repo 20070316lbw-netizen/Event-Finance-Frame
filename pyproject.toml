@@ -1,7 +1,7 @@
 [project]
 name = "event-finance-frame"
 version = "0.1.0"
-description = "Point-in-time market data and backtesting framework for historical S&P 500 constituents, built on DuckDB"
+description = ""
 readme = "README.md"
 authors = [
     { name = "20070316lbw-netizen", email = "244884540+20070316lbw-netizen@users.noreply.github.com" }

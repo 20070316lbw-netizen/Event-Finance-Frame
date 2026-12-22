@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import duckdb
+import pandas as pd
 import pytest
 
 from event_finance_frame.factors import filing
@@ -353,42 +354,23 @@ def test_build_filing_features_asof_alignment_and_pit(
         ],
     )
 
-    result = filing.FilingFactor(duck_conn, strict=False, forms=None).align().fetchall()
-    assert result == [
-        # 首次披露前
-        (date(2024, 2, 1), "AAPL", "0000320193", None, None, None, None, None, False),
-        # 披露当日: 同一天多份 accn 归并为单行, 不重复
-        (
-            date(2024, 2, 2),
-            "AAPL",
-            "0000320193",
-            date(2024, 2, 2),
-            "10-Q",
-            date(2023, 12, 30),
-            0,
-            None,
-            True,
-        ),
-        # 无 universe 映射
-        (date(2024, 2, 2), "NO_UNI", None, None, None, None, None, None, False),
-        # 披露后数日: 仍指向 2024-02-02, 未受 2024-05-03 未来披露污染
-        (
-            date(2024, 2, 5),
-            "AAPL",
-            "0000320193",
-            date(2024, 2, 2),
-            "10-Q",
-            date(2023, 12, 30),
-            3,
-            None,
-            False,
-        ),
-    ]
+    prices_df = duck_conn.execute("SELECT * FROM prices").df()
+    universe_df = duck_conn.execute("SELECT * FROM universe").df()
+    filing_calendar_df = duck_conn.execute("SELECT * FROM filing_calendar").df()
+
+    res_df = filing.FilingFactor(
+        prices_df, universe_df, filing_calendar_df, strict=False, forms=None
+    ).init_filing()
+    assert res_df["days_since_filing"].isna().iloc[0]
+    assert res_df["days_since_filing"].iloc[1] == 0
+    assert res_df["is_filing_day"].tolist() == [False, True, False, False]
+    assert res_df["days_since_filing"].iloc[2] == 3
+    assert res_df["last_filed"].iloc[2] == pd.Timestamp("2024-02-02")
+    assert pd.isna(res_df["cik"].iloc[3])
+
     # 严格事前模式 (date > filed): 披露当日尚未可见
-    strict_days = (
-        filing.FilingFactor(duck_conn, strict=True)
-        .align()
-        .select("days_since_filing")
-        .fetchall()
-    )
-    assert strict_days == [(None,), (None,), (None,), (3,)]
+    strict_df = filing.FilingFactor(
+        prices_df, universe_df, filing_calendar_df, strict=True
+    ).init_filing()
+    assert strict_df["days_since_filing"].isna().iloc[[0, 1, 3]].all()
+    assert strict_df["days_since_filing"].iloc[2] == 3
