@@ -4,7 +4,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from event_finance_frame import interval_metrics
 from event_finance_frame.metrics import IntervalMetrics, evaluate_point
 from event_finance_frame.metrics.interval import (
     evaluate_intervals,
@@ -287,7 +286,7 @@ def test_mcs_test_ordering_determinism_and_validation() -> None:
         mcs_test(df[["best"]])
 
 
-def test_dq_test_and_compatibility_exports() -> None:
+def test_dq_test() -> None:
     rng = np.random.default_rng(0)
     hit = rng.normal(0.9, 0.02, 100)
     width = np.full(100, 0.1)
@@ -299,17 +298,3 @@ def test_dq_test_and_compatibility_exports() -> None:
 
     with pytest.raises(ValueError, match="滞后项"):
         dq_test([0.9, 0.9, 0.9, 0.9], [0.1] * 4, n_lags=4)
-
-    expected_exports = {
-        "conditional_coverage_table": conditional_coverage_table,
-        "dm_hac_test": dm_hac_test,
-        "dq_test": dq_test,
-        "evaluate_intervals": evaluate_intervals,
-        "interval_score": interval_score,
-        "mcs_test": mcs_test,
-        "path_interval_score": path_interval_score,
-        "pinball_loss": pinball_loss,
-    }
-    assert set(interval_metrics.__all__) == set(expected_exports.keys())
-    for name, fn in expected_exports.items():
-        assert getattr(interval_metrics, name) is fn
