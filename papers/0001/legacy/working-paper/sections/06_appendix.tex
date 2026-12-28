@@ -1,0 +1,46 @@
+\section{模型与特征定义}\label{app:models}
+
+表 \ref{tab:models} 汇总了本文使用的终点区间模型。所有模型均使用相同的季度扩展窗口、5 日标签与 $\alpha=0.10$ 名义覆盖；路线 C 的 Base 模型直接复用路线 A 的 B5、M3、M4 预测，Filing 模型在同一训练/测试切分上加入 11 维财报特征后重新训练。
+
+\input{tables/tab_models}
+
+特征集定义如下：$F1$ 为 7 维日频波动率与 Garman--Klass 区间波动率（\texttt{dvol\_5/22/63d}、\texttt{gk\_vol\_5/22d}、\texttt{mkt\_dvol\_5/22d}）；$F2$ 在 $F1$ 上加入动量与下行半标准差（\texttt{mom\_5/21/63d}、\texttt{downside\_dvol\_22d}、\texttt{mkt\_mom\_21d}），共 12 维；$B4\_HAR$ 为 14 维纯高频 HAR 特征（日/周/月总波动、已实现波动、跳跃、正负半方差、隔夜波动与市场已实现波动）；$F3_{\mathrm{EXT}}$ 在 $F2$ 上加入完整多频 HAR、跳跃比、半方差偏度、隔夜方差占比、偏度、长短波动比、日内振幅以及 \texttt{vol\_of\_vol\_22d}、\texttt{rv\_ewma}、\texttt{cs\_disp\_5d} 三个波动率结构特征，共 37 维。财报特征共 11 维：\texttt{has\_filing\_hist}、\texttt{is\_anniv\_1\_5}、\texttt{is\_anniv\_m4\_0}、\texttt{is\_anniv\_6\_10}、\texttt{is\_dsf\_due}、\texttt{is\_post\_filing}、\texttt{filing\_cycle\_sin}、\texttt{filing\_cycle\_cos}、\texttt{anniv\_1\_5\_x\_vol}、\texttt{anniv\_6\_10\_x\_vol}、\texttt{event\_due\_x\_vol}。其中前 8 维与 3 个交互项均严格由预测日之前的披露记录构造，不包含未来信息。
+
+\section{补充结果}\label{app:extra}
+
+\subsection{历史独立样本}
+
+表 \ref{tab:early} 报告 2014--2021 年独立日频样本的路径评分结果。该样本仅观察未来五个收盘点，不含盘中路径，因此与主样本的 5 分钟路径评分不可直接比较，只用于检验历史披露周期特征是否在更早时期仍然有效。可以看到，随机置换特征没有改进，而“距上次提交天数”“预计临近披露单标记”和八列周期特征均降低了路径评分；\Due 组（80,841 条）的改进更大，但 2020 单年区间包含零，说明结论并非在每一年都同样强。
+
+\input{tables/tab_early}
+
+\subsection{冻结切分审计}
+
+表 \ref{tab:audit} 汇总了冻结切分审计中若干关键比较。该审计将训练集固定在到期日早于 2025 年 4 月 8 日的样本，测试集为之后的 373 个交易日；所有区间均为按日等权的 95\% HAC 区间。多频与财报特征在路径与终点任务上均带来显著改进，且改进在年度与 5 个非重叠起点上方向一致；但分组路径校准相对统一校准的整体评分差包含零，说明“事后分组”本身不能替代特征入模，主要价值在于修正 \Due 窗口覆盖。审计使用 route\_b 的 $F3$（34 维）加 8 个财报特征，与主实验的 37+11 维不同，仅作方向性复核。
+
+\input{tables/tab_audit}
+
+\section{复现说明与数据可用性}\label{app:repro}
+
+本文的全部数值均可由项目既有代码与缓存复现。原始数据包括：日频研究数据库 \texttt{data/lab.duckdb}、分钟线数据库 \texttt{data/minute\_bars.duckdb}、SEC companyfacts 压缩包 \texttt{data/companyfacts.zip}；中间缓存位于 \texttt{data/parquet/route\_a}、\texttt{route\_b}、\texttt{route\_c}。三条路线的核心代码分别位于 \texttt{route\_a/}、\texttt{route\_b/}、\texttt{route\_c/}，共享的共形校准与区间评价位于 \texttt{src/event\_finance\_frame/conformal.py} 与 \texttt{interval\_metrics.py}。
+
+复现主实验可按以下顺序执行（均在项目根目录）：
+\begin{verbatim}
+# 路线 A：多频模型、多期限与经济价值
+.venv/bin/python -m route_a.run_all
+# 路线 B：路径事件、方差时钟、ABM 与生存/竞争风险
+.venv/bin/python -m route_b.run_all
+# 路线 C：财报特征、Event-Mondrian、路径共形与安慰剂
+.venv/bin/python -m route_c.run_all
+# 独立审计与早期样本
+.venv/bin/python -m route_c.audit
+.venv/bin/python -m route_c.history
+\end{verbatim}
+
+本报告中的图表与表格由 \texttt{papers/0001/legacy/working-paper/scripts/} 下的脚本从上述缓存与 CSV 重新生成：R 图使用 \texttt{ggplot2}（项目内 \texttt{R/plot\_style.R} 提供统一主题），表格由 Python 脚本自动排版，避免手工转录误差。报告 LaTeX 源码位于 \texttt{papers/0001/legacy/working-paper/}，可用 XeLaTeX 编译：
+\begin{verbatim}
+cd papers/0001/legacy/working-paper
+xelatex main.tex && bibtex main && xelatex main.tex && xelatex main.tex
+\end{verbatim}
+
+需要特别说明的数据口径包括：评估期可评分终点与完整路径均为 393,663 条（849 个交易日、507 只股票）；原始预测 396,027 条中包含 2,364 条未到期或缺少完整路径的预测，另有 930 条因 48 维特征缺失未进入预测；路线 C 的截止日复验样本为 381,299 条（入场日截至 2026 年 10 月 8 日，标签最晚至 10 月 15 日）；审计样本为 379,089 条（标签到期日截至 2026 年 10 月 8 日）；路线 B 的样本与路线 C 相同，并在 2025 年 4 月 8 日前后按 207,202 / 184,146 条切分训练与测试集（另有 2,315 条跨切分路径）。若需更新数据或重跑，请先核对交易所日历、财报提交日与分钟桶覆盖是否变化。

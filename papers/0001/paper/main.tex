@@ -1,0 +1,82 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[left=2.5cm,right=2.5cm,top=2.4cm,bottom=2.4cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\graphicspath{{../figures/}}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage{microtype}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black,bookmarksnumbered=true]{hyperref}
+
+\definecolor{navy}{HTML}{192F49}
+\definecolor{accent}{HTML}{2864B7}
+\definecolor{teal}{HTML}{008579}
+
+\onehalfspacing
+\setlength{\emergencystretch}{3em}
+\setlength{\abovecaptionskip}{6pt}
+\setlength{\belowcaptionskip}{4pt}
+\renewcommand{\arraystretch}{1.12}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\IS}{\mathrm{IS}}
+\newcommand{\PathIS}{\mathrm{PathIS}}
+\newcommand{\Due}{\textup{Event\_Due}}
+\newcommand{\Quiet}{\textup{Quiet}}
+\newcommand{\Post}{\textup{Post\_Filing}}
+
+\title{\bfseries Terminal Coverage Is Not Path Safety:\\[4pt]
+\large Filing-Cycle Conditioning, Multi-Frequency Information, and Conformal Prediction of Intra-Horizon Equity Risk}
+
+\author{Working Paper\\[2pt]
+\small Event-Finance-Frame Research Series}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\input{sections/00_abstract}
+\end{abstract}
+
+\vspace{4pt}
+\noindent\textbf{Keywords:} Conformal prediction; Intra-horizon risk; Path-supremum intervals; Earnings filing cycle; High-frequency volatility; Competing risks\\
+\noindent\textbf{JEL Classification:} C53, C58, G14, G17
+
+\vspace{4pt}
+\noindent\rule{\linewidth}{0.4pt}
+\vspace{2pt}
+
+\input{sections/01_introduction}
+\input{sections/02_methodology}
+\input{sections/03_data_models}
+\input{sections/04_results}
+\input{sections/05_robustness_econ}
+\input{sections/06_conclusion}
+
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\clearpage
+\appendix
+\input{sections/07_appendix}
+
+\end{document}

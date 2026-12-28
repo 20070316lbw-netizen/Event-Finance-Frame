@@ -220,3 +220,11 @@ def test_anomaly_and_momentum_names() -> None:
     assert np.isnan(h.total_vol(1).iloc[-1])
     assert np.isnan(h.overnight_share(2).iloc[-1])
     assert h.ewma_total_vol().iloc[-1] == h.ewma_total_vol().iloc[-2]
+
+
+@pytest.mark.parametrize("column", ["spell_id", "in_index"])
+def test_intraday_arrow_membership(column: str) -> None:
+    # Arrow.columns 返回数组，成员资格判断必须使用列名。
+    mins = pa.table({column: [True, None]})
+    assert intraday._has_col(mins, column)
+    assert not intraday._has_col(mins, "absent")

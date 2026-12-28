@@ -226,3 +226,135 @@ def dq_test(
     stat = float(np.dot(y_hat, y_hat) / max(float(np.var(y_vec, ddof=1)), 1e-12))
     df = float(x_mat.shape[1])
     return {"dq_stat": stat, "p_value": float(1.0 - chi2.cdf(stat, df=df)), "df": df}
+
+
+def nw_hac_mean(values: pd.Series | np.ndarray, *, max_lag: int = 5) -> dict[str, float]:
+    """计算一维时间序列均值的 Newey-West Bartlett HAC 标准误, t 统计量及 95% 置信区间
+
+    Args:
+        values: 一维日度损失差或收益率序列, 忽略非有限值
+        max_lag: Bartlett 核最大滞后阶数, 5 日重叠标签默认取 5
+
+    Returns:
+        dict[str, float]: 含 n, mean, se, ci_low, ci_high, t_stat, p_val, 少于 3 项时仅返回有效计数与均值, 其余为 NaN
+
+    Raises:
+        ValueError: 输入维度不为 1
+
+    Example:
+        >>> res = nw_hac_mean(np.array([0.01, 0.02, 0.015, 0.025, 0.02, 0.03]), max_lag=1)
+        >>> res["t_stat"] > 0
+        True
+    """
+    arr = np.asarray(values, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError("values 必须为一维序列")
+    arr = arr[np.isfinite(arr)]
+    n = len(arr)
+    if n < 3:
+        m = float(np.mean(arr)) if n > 0 else float("nan")
+        return {
+            "n": float(n),
+            "mean": m,
+            "se": float("nan"),
+            "ci_low": float("nan"),
+            "ci_high": float("nan"),
+            "t_stat": float("nan"),
+            "p_val": float("nan"),
+        }
+    lags = max(0, min(int(max_lag), n - 2))
+    mean = float(np.mean(arr))
+    centered = arr - mean
+    gamma0 = float(np.dot(centered, centered)) / n
+    lrv = gamma0
+    for lag in range(1, lags + 1):
+        w = 1.0 - lag / (lags + 1.0)
+        lrv += 2.0 * w * float(np.dot(centered[lag:], centered[:-lag])) / n
+    if lrv <= 0.0:
+        lrv = gamma0
+    se = float(np.sqrt(max(lrv, 1e-24) / n))
+    t_stat = mean / se
+    p_val = float(2.0 * norm.sf(abs(t_stat)))
+    return {
+        "n": float(n),
+        "mean": mean,
+        "se": se,
+        "ci_low": mean - 1.96 * se,
+        "ci_high": mean + 1.96 * se,
+        "t_stat": float(t_stat),
+        "p_val": p_val,
+    }
+
+
+def bh_fdr(pvals: np.ndarray | list[float]) -> np.ndarray:
+    """计算 Benjamini-Hochberg 多重检验错误发现率校正 q 值
+
+    Args:
+        pvals: 一维有限 p 值序列, 范围 [0, 1]
+
+    Returns:
+        np.ndarray: 与输入等长的单调校正 q 值数组
+
+    Raises:
+        ValueError: 输入为空
+
+    Example:
+        >>> bh_fdr([0.01, 0.04, 0.20]).round(4).tolist()
+        [0.03, 0.06, 0.2]
+    """
+    p = np.asarray(pvals, dtype=np.float64)
+    if p.size == 0:
+        raise ValueError("pvals 不能为空")
+    m = len(p)
+    order = np.argsort(p)
+    sorted_p = p[order]
+    q = sorted_p * m / np.arange(1, m + 1, dtype=np.float64)
+    q = np.minimum.accumulate(q[::-1])[::-1]
+    q = np.clip(q, 0.0, 1.0)
+    out = np.empty_like(q)
+    out[order] = q
+    return out
+
+
+def rolling_coverage_diagnostics(
+    df: pd.DataFrame,
+    covered: np.ndarray,
+    width: np.ndarray,
+    *,
+    alpha: float,
+    window: int = 63,
+) -> tuple[float, float, float]:
+    """按日等权计算滚动覆盖率 RMSE 和四阶动态分位数检验
+
+    Args:
+        df: 任意索引, date 列为交易日
+        covered: 逐行覆盖标记, 与 df 顺序一致
+        width: 逐行区间宽度, 单位与预测值相同, 输入须完整
+        alpha: 错失概率, 在 (0, 1) 内
+        window: 正整数交易日数, 默认 63
+
+    Returns:
+        tuple: 覆盖率 RMSE, DQ 统计量和 p 值, 不满窗口时 RMSE 为 NaN
+
+    Raises:
+        ValueError: 有效交易日不足 5 日
+
+    Example:
+        >>> d = pd.DataFrame({"date": pd.date_range("2024-01-01", periods=8)})
+        >>> round(rolling_coverage_diagnostics(d, np.ones(8), np.ones(8), alpha=0.1, window=5)[0], 2)
+        0.1"""
+    daily = (
+        pd.DataFrame(
+            {
+                "date": pd.to_datetime(df["date"]).to_numpy(),
+                "cov": covered.astype(np.float64),
+                "w": width.astype(np.float64),
+            }
+        )
+        .groupby("date", sort=True)
+        .mean()
+    )
+    roll = daily["cov"].rolling(window, min_periods=window).mean().dropna()
+    rmse = float(np.sqrt(np.mean((roll - (1.0 - alpha)) ** 2))) if len(roll) else float("nan")
+    dq = dq_test(daily["cov"], daily["w"], n_lags=4, alpha=alpha)
+    return rmse, float(dq["dq_stat"]), float(dq["p_value"])

@@ -1,0 +1,7 @@
+/archive_pre_cutoff/
+/raw_features.parquet
+/sec_snapshot.parquet
+/companyfacts_dates.parquet
+
+/exploration/
+/.build/

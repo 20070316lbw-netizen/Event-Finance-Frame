@@ -1,0 +1,53 @@
+\section{Robustness and Economic Value}\label{sec:robustness}
+\subsection{Filing information and the allocation of risk}
+We separate randomized controls by intervention. The original calendar tests permute states or refit models with altered inputs. Deterministic calendar shifts are sensitivity checks. Their results cannot be pooled with random permutations into a common Monte Carlo test.
+
+None of the 94 recorded comparisons matches the calendar gain. These include 85 random draws and nine deterministic model or calendar comparisons. With five draws per model-side random control the smallest attainable corrected $p$ is $1/6$. A separate frozen linear model trained before 2025 reduces daily mean terminal score by 0.00412 across 170,241 test observations ($t=-6.20$).
+
+A second test keeps each firm's baseline band fixed. For each date, we jointly shuffle the two changes in endpoints normalized by that firm's original width, then scale the assigned pair by the recipient's width. We compare mean path scores, using a plus-one correction. For the switch from M3 Base to M3 Filing under pooled path calibration, zero of 199 shuffled assignments match the observed score ($p=0.005$). For the additional switch to regime-specific calibration, 275 of 999 assignments match or improve on it ($p=0.276$). These are conditional allocation diagnostics. Daily shuffling breaks serial dependence and does not identify causal effects.
+
+\input{tables/tab_placebo_robust}
+A later Company Facts snapshot adds 41 periodic filing keys dated July~28--29, 2026 in the universe examined. We retain the original calendar in the main specification. At fixed forecasts, revising the historical clock changes 1,409 feature vectors and 238 regime assignments. Removing all 1,409 affected origins leaves 377,100 paths with 90.02\% baseline terminal coverage, 81.98\% baseline path coverage and 89.82\% calibrated path coverage. This check leaves past model fits and calibration windows fixed. The historical training and validation calendar agrees across snapshots on all 21,859 distinct issuer--form--date keys.
+
+The separate daily study trains on 2014--2017 and evaluates 2018--2021. The overall filing score difference is imprecise ($p=0.484$). The due-window contrast is stronger ($N=71{,}539$, $t=-5.25$). The 2020 point estimate reverses sign. Daily extrema do not validate five-minute monitoring.
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig07_placebo_and_history.pdf}
+\caption{Calendar perturbations and the historical daily comparison.}
+  \label{fig:placebo_history}
+\end{figure}
+\subsection{Benchmark choice and grid quality}
+Holding forecasts fixed, we recompute excess returns against the equal-weighted contemporaneous membership at each grid point. M3 Base terminal and path coverage move to 90.08\% and 82.14\%. M3 Filing with symmetric regime calibration achieves 89.93\% overall path coverage and 90.26\% in due windows. This test changes the realized benchmark without fitting new models.
+
+On December~23, 2024, the median stock has just 11 observed five-minute buckets. Dropping the 2,324 paths crossing that day leaves 89.98\% terminal and 81.92\% path coverage for M3 Base. Requiring at least 70 observed buckets for the median stock on every holding day leaves 361,794 paths and gives 89.78\% versus 81.58\%. These screens concern outcome measurement. They cannot be imposed as live trading filters.
+
+\subsection{Stop placement at matched risk budgets}
+We monitor a lower stop independently of upper crossings, using the observed first lower crossing return less 10 basis points. We compare the asymmetric M3 Filing rule with B5 terminal bands scaled about their midpoint. The multipliers are estimated on the evaluation sample to match a single quantity at a time. They are retrospective diagnostics, not deployable trading rules.
+\begin{table}[htbp]
+\centering\small
+\caption{Lower-stop rates at matched budgets (percent). ES is mean log excess return in the worst five percent of trades.}
+\begin{tabular}{lrrrrr}
+\toprule
+Rule & Width & All & Due & Quiet & ES \\
+\midrule
+B5 terminal & 11.92 & 8.94 & 14.03 & 7.90 & $-8.93$ \\
+B5 matched width & 14.66 & 5.07 & 9.58 & 4.13 & $-9.28$ \\
+B5 matched stop rate & 14.67 & 5.06 & 9.57 & 4.12 & $-9.28$ \\
+B5 matched ES & 15.44 & 4.35 & 8.63 & 3.46 & $-9.34$ \\
+M3 Filing, asymmetric & 14.66 & 5.06 & 4.92 & 5.08 & $-9.34$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Most of the aggregate stop reduction can be reproduced by widening the baseline. At matched width, the filing rule reduces due-window stops by 4.65 percentage points while increasing quiet-window stops by 0.95 points. Relative to holding without a stop, the average net effect is $-0.44$ basis points per trade for the filing rule and $-0.42$ for the width-matched baseline. Both are hypothetical hedged log-return diagnostics. Overlapping trades cannot be added as independent portfolio profits.
+
+\input{tables/tab_economic}
+For volatility targeting \citep{moreira2017volatility}, we approximate portfolio variance by $(1-\rho)\sum_i(w_i\sigma_i)^2+\rho(\sum_i w_i\sigma_i)^2$. We derive stock risk proxies from excess-return widths and evaluate long-only stock returns. For M3 Base with ten basis points of one-way costs, annualized volatility is 9.96\% at $\rho=0.30$, 14.04\% at 0.15 and 8.14\% at 0.45. Using mean pairwise correlations of stocks with complete returns over the previous 63 trading days, clipped to $[0,1]$, gives 12.18\%. The apparent accuracy at 0.30 is assumption-sensitive.
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig08_economic_value.pdf}
+\caption{Volatility targeting and lower-stop diagnostics for unscaled model bands.}
+  \label{fig:economic}
+\end{figure}
+\subsection{Scope}
+Historical membership addresses forecast-date eligibility. Requiring a complete realized trajectory can still select survivors. We have no comprehensive delisting returns, executable intrabar quotes or contemporaneous earnings-announcement schedule. Stops assume fills at monitored prices and omit hedge financing, gap slippage beyond the observed price, and market impact. The coverage estimates describe the available discrete paths.

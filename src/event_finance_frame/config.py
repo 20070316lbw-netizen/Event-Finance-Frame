@@ -26,3 +26,16 @@ COMPANY_FACTS_ZIP = DATA / "companyfacts.zip"  # SEC Company Facts 归档
 REUSED_TICKERS = DATA / "reused_tickers.csv"  # 代码复用 (诈尸) 切段名单
 
 LOGGER_DIR = SRC / "logger"
+
+
+def load_yaml(path: str | Path) -> dict:
+    """读取 YAML 映射, 空文件返回空字典, 顶层非映射时抛出 TypeError"""
+    import yaml
+
+    with Path(path).open(encoding="utf-8") as file:
+        values = yaml.safe_load(file)
+    if values is None:
+        return {}
+    if not isinstance(values, dict):
+        raise TypeError("YAML 顶层需要键值映射")
+    return values

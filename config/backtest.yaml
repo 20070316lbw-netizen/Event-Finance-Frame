@@ -1,0 +1,26 @@
+account:
+  init_cash: 1000000
+
+market:
+  start: 2024-01-02
+  end: 2024-12-31
+  tickers: [AAPL, MSFT, NVDA, AMZN, GOOGL]
+  warmup_days: 90
+
+execution:
+  commission: 0.0003
+  slippage: 0.0005
+
+portfolio:
+  max_weight: 0.5
+  min_trade_value: 100
+
+factors:
+  price:
+    - method: price_momentum
+      window: 20
+      name: mom_20d
+
+strategy:
+  every: 5
+  top: 2

@@ -17,7 +17,7 @@ __all__ = ["IntradayFactor"]
 
 def _has_col(table: pd.DataFrame | pa.Table, col: str) -> bool:
     """判断 DataFrame 或 PyArrow Table 是否包含指定列名"""
-    cols = table.columns if hasattr(table, "columns") else table.column_names
+    cols = table.column_names if hasattr(table, "column_names") else table.columns
     return col in cols
 
 

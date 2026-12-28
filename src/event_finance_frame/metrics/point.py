@@ -32,10 +32,7 @@ def evaluate_point(dates, actual, pred):
         }
     ).dropna()
     y, p = rows.actual, rows.pred
-    ranks = rows.groupby("date")[["actual", "pred"]].rank()
-    centered = ranks - ranks.groupby(rows.date).transform("mean")
-    den = centered.pow(2).groupby(rows.date).sum().prod(axis=1).pow(0.5)
-    ic = (centered.actual * centered.pred).groupby(rows.date).sum() / den.where(den > 0)
+    ic = daily_rank_ic(rows.date, y, p)
     return {
         "n": len(y),
         "mae": (y - p).abs().mean(),
@@ -43,3 +40,33 @@ def evaluate_point(dates, actual, pred):
         "rank_ic": ic.mean(),
         "ic_days": ic.count(),
     }
+
+
+def daily_rank_ic(dates, actual, pred) -> pd.Series:
+    """计算每日横截面 Spearman 相关系数
+
+    Args:
+        dates, actual, pred: 按位置对应的等长一维日期, 真实值和预测值
+
+    Returns:
+        日期升序的 rank_ic 序列, 忽略缺失行, 常数截面或不足两行返回 NaN
+
+    Raises:
+        ValueError: 输入长度不一致
+
+    Example:
+        >>> daily_rank_ic([1, 1], [1, 2], [2, 1]).tolist()
+        [-1.0]
+    """
+    rows = pd.DataFrame(
+        {
+            "date": np.asarray(dates),
+            "actual": np.asarray(actual),
+            "pred": np.asarray(pred),
+        }
+    ).dropna()
+    ranks = rows.groupby("date")[["actual", "pred"]].rank()
+    centered = ranks - ranks.groupby(rows.date).transform("mean")
+    den = centered.pow(2).groupby(rows.date).sum().prod(axis=1).pow(0.5)
+    ic = (centered.actual * centered.pred).groupby(rows.date).sum() / den.where(den > 0)
+    return ic.rename("rank_ic")

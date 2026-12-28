@@ -79,3 +79,28 @@ def order_quantiles(raw):
         values.where(values.notna().all(axis=1)).to_numpy(), axis=1
     )
     return result
+
+
+def consecutive_windows(df: pd.DataFrame, length: int) -> pd.Series:
+    """标记可组成连续交易日窗口的末行
+
+    Args:
+        df: 任意索引, 按 ticker 和整数交易日序号 day_idx 排序, 每股每日一行
+        length: 窗口交易日数, 含当前日
+
+    Returns:
+        同索引布尔 Series, 名为 window_ready, 历史不足或含缺口为 False
+
+    Raises:
+        ValueError: length 小于 1
+
+    Example:
+        >>> d = pd.DataFrame({"ticker": ["A"] * 3, "day_idx": [1, 3, 4]})
+        >>> consecutive_windows(d, 2).tolist()
+        [False, False, True]
+    """
+    if length < 1:
+        raise ValueError("窗口长度至少为 1")
+    breaks = df.ticker.ne(df.ticker.shift()) | df.day_idx.diff().ne(1)
+    run = df.groupby(breaks.fillna(True).cumsum()).cumcount() + 1
+    return (run.ge(length) & df.day_idx.notna() & df.ticker.notna()).rename("window_ready")

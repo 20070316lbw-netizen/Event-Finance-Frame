@@ -1,0 +1,28 @@
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \caption{五日路径安全：终点区间、ABM 反射与路径上确界共形校准}
+  \label{tab:path}
+  \begin{tabular}{llrrrrr}
+    \toprule
+    \makecell{模型} & \makecell{路径校准} & \makecell{路径安全 (\%)} & \makecell{终点覆盖 (\%)} & \makecell{宽度比} & \makecell{PathIS} & \makecell{Due 路径安全 (\%)} \\
+    \midrule
+    B5（基准） & 终点区间 & 81.67 & 89.87 & 1.000 & 0.2191 & 70.52 \\
+    B5（基准） & ABM 反射 & 88.65 & 93.70 & 1.192 & 0.2091 & 78.70 \\
+    B5（基准） & Pooled 路径 & 89.74 & 94.29 & 1.235 & 0.2090 & 80.09 \\
+    B5（基准） & Event 路径 & 89.79 & 94.49 & 1.258 & 0.2041 & 90.15 \\
+    B5（+财报） & Pooled 路径 & 89.74 & 94.42 & 1.238 & 0.2032 & 88.41 \\
+    B5（+财报） & Event 路径 & 89.67 & 94.42 & 1.248 & 0.2034 & 89.95 \\
+    M4（+财报） & ABM 反射 & 88.63 & 93.82 & 1.189 & 0.2025 & 87.80 \\
+    M4（+财报） & Pooled 路径 & 89.61 & 94.35 & 1.225 & 0.2024 & 88.59 \\
+    M4（+财报） & Event 路径 & 89.53 & 94.31 & 1.233 & 0.2026 & 89.91 \\
+    M4（+财报） & Event EW 路径 & 89.32 & 94.20 & 1.224 & 0.2027 & 89.19 \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}
+  \begin{minipage}{0.94\linewidth}
+    \footnotesize
+    注：评估样本 $n=393{,}663$；路径安全指 5 分钟收盘监控下 395 步均未触碰上下界。宽度比为相对 B5 基准终点 NormCQR 均宽（11.84\%）的比值；PathIS 越小越好。B5 基准终点区间的假突破率为 44.7\%（占路径越界样本）。MCS 候选集为 6 个模型 × {ABM, Pooled 路径, Event-Mondrian 路径, Event-Mondrian EW 路径} 共 24 个组合，不含终点区间；90\% MCS 含 14/24、95\% 含 16/24。M4（+财报）+Pooled 路径上确界排名第 1（$p_{\mathrm{MCS}}=1$），其 ABM 与 Event-Mondrian 版本 $p_{\mathrm{MCS}}=0.844$；B5（基准）的 ABM 与 Pooled 路径上确界均被 95\% MCS 剔除（$p_{\mathrm{MCS}}=0.000$）；终点区间为参照，未进入候选集。在 B5 基准上，Pooled 路径上确界与 ABM 反射的 PathIS 差为 $-0.000074$（DM $=-0.23$，$p=0.819$）。
+  \end{minipage}
+\end{table}

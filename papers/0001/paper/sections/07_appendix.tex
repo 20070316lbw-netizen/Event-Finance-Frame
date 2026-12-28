@@ -1,0 +1,37 @@
+\section{Mathematical Proofs}\label{app:proofs}
+
+\begin{proof}[Proof of Proposition~\ref{prop:inclusion}]
+By construction in \eqref{eq:terminal_y} and \eqref{eq:path_extrema}, $Y_{i,t} = X_{i,t}(KH)$ is an element of $\{X_{i,t}(k)\}_{k=1}^{KH}$. Therefore $m_{i,t} \le Y_{i,t} \le M_{i,t}$ holds deterministically on every trajectory. Consequently, whenever $m_{i,t} \ge L_{i,t}$ and $M_{i,t} \le U_{i,t}$, we necessarily have $L_{i,t} \le Y_{i,t} \le U_{i,t}$, establishing $\{C^{\mathrm{path}}_{i,t} = 1\} \subseteq \{C^{\mathrm{term}}_{i,t} = 1\}$. Partitioning $\{C^{\mathrm{term}}_{i,t} = 1\}$ across the disjoint events $\{C^{\mathrm{path}}_{i,t} = 1\}$ and $\{C^{\mathrm{path}}_{i,t} = 0\}$ yields
+\[
+  \Prob(C^{\mathrm{term}}_{i,t} = 1) = \Prob(C^{\mathrm{path}}_{i,t} = 1) + \Prob(C^{\mathrm{term}}_{i,t} = 1,\ C^{\mathrm{path}}_{i,t} = 0),
+\]
+because $\{C^{\mathrm{term}}_{i,t} = 1,\ C^{\mathrm{path}}_{i,t} = 1\} = \{C^{\mathrm{path}}_{i,t} = 1\}$. Rearranging gives $\Delta_{i,t} = \Prob(C^{\mathrm{term}}_{i,t} = 1,\ C^{\mathrm{path}}_{i,t} = 0) = \Prob(C^{\mathrm{path}}_{i,t} = 0) \cdot \Prob(C^{\mathrm{term}}_{i,t} = 1 \mid C^{\mathrm{path}}_{i,t} = 0)$.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:path_coverage}]
+For Part~(1), note that $(m_{i,t}, M_{i,t})$ lies in $\hat{I}^{\mathrm{EM\text{-}PS\text{-}Sym}}_{i,t}$ if and only if
+\[
+  \frac{\hat{q}^{\alpha/2}_{i,t} - m_{i,t}}{w_{i,t}} \le \hat{c}^{\sup}_{t,g}
+  \quad\text{and}\quad
+  \frac{M_{i,t} - \hat{q}^{1-\alpha/2}_{i,t}}{w_{i,t}} \le \hat{c}^{\sup}_{t,g},
+\]
+which holds if and only if $s^{\sup}_{i,t} \le \hat{c}^{\sup}_{t,g}$. Under conditional exchangeability of $\{s^{\sup}_{j,s}\}_{(j,s)\in\mathcal{D}_{t,g}} \cup \{s^{\sup}_{i,t}\}$ given $G_{i,t} = g$ with no ties almost surely, the rank of $s^{\sup}_{i,t}$ among the $N_g + 1$ scores is uniformly distributed on $\{1, \dots, N_g + 1\}$ \citep{vovk2005algorithmic,lei2018distribution,bostrom2020mondrian}. Choosing the $\lceil (N_g + 1)(1 - \alpha) \rceil$-th order statistic of $\mathcal{D}_{t,g}$ therefore yields $1 - \alpha \le \Prob(s^{\sup}_{i,t} \le \hat{c}^{\sup}_{t,g} \mid G_{i,t} = g) < 1 - \alpha + (N_g + 1)^{-1}$.
+
+For Part~(2), the lower excursion event $\mathcal{E}_{lo} = \{m_{i,t} < \hat{L}^{\mathrm{EM\text{-}PS\text{-}Asym}}_{i,t}\}$ is equivalent to $\{s^{\mathrm{path},lo}_{i,t} > \hat{c}^{\mathrm{path},lo}_{t,g}\}$, and $\mathcal{E}_{hi} = \{M_{i,t} > \hat{U}^{\mathrm{EM\text{-}PS\text{-}Asym}}_{i,t}\}$ is equivalent to $\{s^{\mathrm{path},hi}_{i,t} > \hat{c}^{\mathrm{path},hi}_{t,g}\}$. Applying the standard one-sided finite-sample conformal bound at level $\alpha/2$ separately to $s^{\mathrm{path},lo}$ and $s^{\mathrm{path},hi}$ gives $\Prob(\mathcal{E}_{lo} \mid G_{i,t}=g) \le \alpha/2 + (N_g+1)^{-1}$ and $\Prob(\mathcal{E}_{hi} \mid G_{i,t}=g) \le \alpha/2 + (N_g+1)^{-1}$. Since $C^{\mathrm{path}}_{i,t} = 1$ if and only if $(\mathcal{E}_{lo} \cup \mathcal{E}_{hi})^c$ occurs, Bonferroni's inclusion--exclusion identity immediately implies
+\[
+  \Prob(C^{\mathrm{path}}_{i,t} = 1 \mid G_{i,t} = g) = 1 - \Prob(\mathcal{E}_{lo} \mid G_{i,t}=g) - \Prob(\mathcal{E}_{hi} \mid G_{i,t}=g) + \Prob(\mathcal{E}_{lo} \cap \mathcal{E}_{hi} \mid G_{i,t}=g),
+\]
+establishing the stated lower bound.
+
+For Part~(3), by construction $C^{\mathrm{path}}_{i,t} = 0$ under $\mathrm{Pooled\text{-}PS\text{-}Sym}$ if and only if $s^{\sup}_{i,t} > \hat{c}^{\sup}_t$. Applying Theorem~1 of \citet{barber2023conformal} to the scalar nonconformity score $s^{\sup}$ with equal window weights $w_{(j,s)} = 1/N$ over $\mathcal{D}_t$ directly bounds the non-exchangeable coverage gap by the average total-variation distance across coordinate swaps $\pi_{(j,s)}$.
+\end{proof}
+
+\section{Model Specifications and Feature Taxonomy}\label{app:models}
+
+Table~\ref{tab:models_appendix} documents all forecasting architectures, feature blocks, and training protocols used throughout the paper. All daily, market, high-frequency, and filing-cycle features are constructed strictly prior to or at market close on day $t$ ($\mathcal{F}_t$-measurable).
+
+\input{tables/tab_models_appendix}
+
+\section{Reproducibility Protocol}\label{app:repro}
+
+All empirical tables, figures, statistical tests, and this PDF manuscript are generated deterministically from a single entry point (\texttt{papers/0001/run.py}). Source databases (\texttt{data/lab.duckdb}, \texttt{data/minute\_bars.duckdb}, and \texttt{papers/0001/0001.duckdb}) are opened strictly in \texttt{READ\_ONLY} mode; all intermediate panels, OOF forecasts, calibrated bands, and first-passage outcomes reside in \texttt{papers/0001/results.duckdb}, while tabular outputs are exported to \texttt{papers/0001/tables/*.csv}. Figures are rendered via \texttt{Rscript papers/0001/src/plot\_figures.R}, LaTeX tables are compiled programmatically via \texttt{make\_latex\_tables.py}, and the manuscript builds via \texttt{bash papers/0001/paper/build.sh}.

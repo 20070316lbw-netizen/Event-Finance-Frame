@@ -1,0 +1,76 @@
+% !TeX program = xelatex
+\documentclass[11pt,a4paper]{ctexart}
+
+\usepackage[left=2.55cm,right=2.55cm,top=2.45cm,bottom=2.55cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,tabularx,multirow,makecell,array}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{setspace}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,urlcolor=blue!45!black,bookmarksnumbered=true]{hyperref}
+
+\definecolor{navy}{HTML}{192F49}
+\definecolor{accent}{HTML}{2864B7}
+\definecolor{warn}{HTML}{C4496C}
+
+\linespread{1.32}
+\setlength{\emergencystretch}{3em}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{2pt}
+\setlength{\abovecaptionskip}{5pt}
+\setlength{\belowcaptionskip}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\setlist[itemize]{leftmargin=2em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=2em,itemsep=1pt,topsep=2pt}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\IS}{\mathrm{IS}}
+\newcommand{\PathIS}{\mathrm{PathIS}}
+\newcommand{\Due}{\textup{Event\_Due}}
+\newcommand{\Quiet}{\textup{Quiet}}
+\newcommand{\Post}{\textup{Post\_Filing}}
+\newcommand{\regime}[1]{\textsc{#1}}
+
+\title{\bfseries 终点安全不等于路径安全：\\[5pt] 财报周期、多频信息与五日风险区间共形预测}
+\author{\small 工作论文（Working Paper）\\[2pt] \footnotesize 基于 Event-Finance-Frame 项目 route\_a / route\_b / route\_c 的实证结果}
+\date{\small 2026 年 12 月}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent 本文基于 2022 年 3 月至 2026 年 11 月标普 500 成分股的日频与 5 分钟行情，在 393,663 条完整 5 日路径上回答一个风险管理的核心问题：终点覆盖率达标，是否意味着持有期路径安全？我们构建 37 维多频波动率与收益特征、11 维严格事前财报周期特征，采用季度扩展窗口与按实际结算日更新的在线共形校准，并比较终点区间、路径上确界共形区间与算术布朗运动（ABM）反射基准。研究发现：第一，终点 90\% 区间的覆盖率约为 89.9\%，但同一区间仅能保证约 81.7\% 的 5 日路径安全；18.34\% 的路径在持有期内至少一次越界，其中 44.7\% 的路径越界发生在终点仍落在区间内时（“假突破”），20.6\% 的首次越界发生在隔夜跳空。第二，财报周期窗口占评估样本的 19.34\%，其 5 日收益波动率约为安静期的 1.5 倍；汇总校准在该窗口的覆盖率仅约 82\%，Event-Mondrian 分层校准将安静期与财报窗口的覆盖率差从约 +9.4 个百分点压缩至 0 附近，并显著降低区间得分。第三，纳入财报周期特征后，M4（+财报）混合模型在 18 个校准后终点候选组合的模型置信集中排名第一；路径上确界共形校准以约 22\%--26\% 的宽度代价将路径安全率提升至约 89.6\%--89.9\%，并在 Event-Mondrian 下将财报窗口路径安全率从 70.5\% 提升至约 90\%。第四，138 次多维安慰剂抽样无一超越真实财报日历效果，截止日复验、冻结切分审计与 2014--2021 年早期样本均支持主要结论；同时，5 分钟离散监控、财报披露日近似、样本选择与多重检验等局限需要审慎对待。
+\end{abstract}
+
+\vspace{2pt}
+\noindent\textbf{关键词：} 共形预测；区间预测；路径风险；财报周期；高频数据；标普 500
+
+\noindent\textbf{JEL 分类号：} C53, G14, G17
+
+\vspace{4pt}
+\noindent\rule{\linewidth}{0.4pt}
+\vspace{2pt}
+
+\input{sections/01_intro}
+\input{sections/02_data_design}
+\input{sections/03_results}
+\input{sections/04_robustness}
+\input{sections/05_conclusion}
+
+\renewcommand{\bibfont}{\small}
+\setlength{\bibsep}{3pt plus 0.3ex}
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\appendix
+\input{sections/06_appendix}
+
+\end{document}

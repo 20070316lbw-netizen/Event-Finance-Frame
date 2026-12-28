@@ -1,0 +1,66 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\caption{Intra-Horizon Path-Safety Conformal Frontier and Confidence-Level Sensitivity}
+\label{tab:path}
+{\setbox0=\hbox{%
+\begin{tabular}{llrrrrrrrrr}
+\toprule
+\multicolumn{11}{l}{Panel A evaluates all 5m paths at $\alpha=0.10$; Panel B varies nominal $\alpha$ holding the initial 5th and 95th percentile forecasts fixed.} \\
+\midrule
+\multicolumn{11}{l}{\textbf{Panel A: 90\% Path-Safety Conformal Frontier ($\alpha = 0.10$, $N = 378{,}509$)}} \\
+\midrule
+Model & Calibrator & Path Safe & Term Cov & Whipsaw & W. Ratio & Row PathIS & Daily PathIS & Quiet Path & Due Path & $p_{\mathrm{MCS}}^{\mathrm{Cal}}$ \\
+\midrule
+B5\_Base & Terminal\_NormCQR & 82.17\% & 90.12\% & 44.62\% & 1.000 & 0.21526 & 0.21579 & 84.39\% & 71.52\% & --- \\
+B5\_Base & ABM\_Reflection & 88.98\% & 93.91\% & 44.73\% & 1.192 & 0.20671 & 0.20724 & 91.02\% & 79.39\% & 0.000 \\
+B5\_Base & Pooled\_PS\_Sym & 90.10\% & 94.51\% & 44.55\% & 1.236 & 0.20692 & 0.20745 & 92.05\% & 80.89\% & 0.000 \\
+B5\_Base & Pooled\_PS\_Asym & 90.07\% & 94.48\% & 44.35\% & 1.237 & 0.20701 & 0.20754 & 92.04\% & 80.81\% & 0.000 \\
+B5\_Base & EM\_PS\_Sym & 90.08\% & 94.63\% & 45.93\% & 1.255 & 0.20229 & 0.20280 & 89.96\% & 90.49\% & 0.381 \\
+B5\_Base & EM\_PS\_Asym & 90.03\% & 94.62\% & 45.97\% & 1.256 & 0.20256 & 0.20308 & 89.95\% & 90.47\% & 0.345 \\
+M3\_Base & Terminal\_NormCQR & 82.01\% & 90.03\% & 44.61\% & 0.992 & 0.21621 & 0.21673 & 84.33\% & 71.32\% & --- \\
+M3\_Base & Pooled\_PS\_Sym & 89.95\% & 94.42\% & 44.44\% & 1.225 & 0.20697 & 0.20750 & 91.95\% & 80.70\% & 0.000 \\
+M3\_Base & ACI\_PS\_Sym & 90.10\% & 94.47\% & 44.16\% & 1.246 & 0.20871 & 0.20924 & 92.04\% & 80.90\% & 0.000 \\
+M3\_Base & EM\_PS\_Sym & 89.93\% & 94.53\% & 45.67\% & 1.242 & 0.20228 & 0.20280 & 89.83\% & 90.34\% & 0.345 \\
+B5\_Filing & Pooled\_PS\_Sym & 90.05\% & 94.59\% & 45.70\% & 1.239 & 0.20156 & 0.20208 & 90.27\% & 89.03\% & 0.381 \\
+B5\_Filing & EM\_PS\_Sym & 89.97\% & 94.57\% & 45.83\% & 1.247 & 0.20183 & 0.20234 & 89.92\% & 90.30\% & 0.381 \\
+B5\_Filing & EM\_PS\_Asym & 89.91\% & 94.55\% & 46.01\% & 1.248 & 0.20213 & 0.20265 & 89.88\% & 90.24\% & 0.381 \\
+M3\_Filing & Terminal\_NormCQR & 81.67\% & 90.00\% & 45.44\% & 0.994 & 0.21002 & 0.21053 & 81.57\% & 82.32\% & --- \\
+M3\_Filing & ABM\_Reflection & 88.91\% & 93.98\% & 45.76\% & 1.184 & 0.20045 & 0.20097 & 89.10\% & 88.16\% & 1.000 \\
+M3\_Filing & Pooled\_PS\_Sym & 89.89\% & 94.52\% & 45.80\% & 1.221 & 0.20054 & 0.20106 & 90.10\% & 88.97\% & 0.907 \\
+M3\_Filing & Pooled\_PS\_Asym & 89.89\% & 94.51\% & 45.73\% & 1.223 & 0.20065 & 0.20117 & 90.10\% & 88.93\% & 0.907 \\
+M3\_Filing & ACI\_PS\_Sym & 90.09\% & 94.62\% & 45.71\% & 1.244 & 0.20197 & 0.20249 & 90.28\% & 89.18\% & 0.381 \\
+M3\_Filing & EM\_PS\_Sym & 89.83\% & 94.50\% & 45.88\% & 1.228 & 0.20069 & 0.20120 & 89.77\% & 90.22\% & 0.907 \\
+M3\_Filing & EM\_PS\_Asym & 89.78\% & 94.48\% & 45.98\% & 1.230 & 0.20103 & 0.20155 & 89.75\% & 90.13\% & 0.381 \\
+DP\_Filing & Raw & 87.55\% & 93.24\% & 45.68\% & 1.145 & 0.20245 & 0.20298 & 87.67\% & 87.20\% & --- \\
+DP\_Filing & EM\_PS\_Sym & 89.79\% & 94.44\% & 45.49\% & 1.239 & 0.20244 & 0.20296 & 89.73\% & 90.17\% & 0.381 \\
+\midrule
+\multicolumn{11}{l}{\textbf{Panel B: Confidence Level Sensitivity ($\alpha \in \{0.05, 0.10, 0.20\}$, M3\_Filing vs. B5\_Base)}} \\
+\midrule
+$\alpha$ (Target) & Model & Calibrator & Path Safe & Term Cov & Whipsaw & W. Ratio & Row PathIS & Quiet Path & Due Path & Q$-$D (pp) \\
+\midrule
+0.20 (80\%) & B5\_Base & Terminal\_NormCQR & 64.30\% & 80.30\% & 44.82\% & 1.000 & 0.17546 & 66.48\% & 53.69\% & +12.80 \\
+0.20 (80\%) & B5\_Base & EM\_PS\_Sym & 80.44\% & 89.30\% & 45.28\% & 1.333 & 0.16528 & 80.29\% & 80.88\% & -0.59 \\
+0.20 (80\%) & M3\_Filing & ABM\_Reflection & 79.14\% & 88.61\% & 45.38\% & 1.287 & 0.16403 & 78.95\% & 80.27\% & -1.33 \\
+0.20 (80\%) & M3\_Filing & Pooled\_PS\_Sym & 80.09\% & 89.14\% & 45.42\% & 1.311 & 0.16405 & 79.96\% & 80.98\% & -1.03 \\
+0.20 (80\%) & M3\_Filing & EM\_PS\_Sym & 80.03\% & 89.12\% & 45.51\% & 1.311 & 0.16428 & 79.97\% & 80.35\% & -0.38 \\
+0.20 (80\%) & M3\_Filing & EM\_PS\_Asym & 80.02\% & 89.09\% & 45.41\% & 1.313 & 0.16444 & 79.95\% & 80.37\% & -0.41 \\
+0.10 (90\%) & B5\_Base & Terminal\_NormCQR & 82.17\% & 90.12\% & 44.62\% & 1.000 & 0.21526 & 84.39\% & 71.52\% & +12.87 \\
+0.10 (90\%) & B5\_Base & EM\_PS\_Sym & 90.08\% & 94.63\% & 45.93\% & 1.255 & 0.20229 & 89.96\% & 90.49\% & -0.52 \\
+0.10 (90\%) & M3\_Filing & ABM\_Reflection & 88.91\% & 93.98\% & 45.76\% & 1.184 & 0.20045 & 89.10\% & 88.16\% & +0.94 \\
+0.10 (90\%) & M3\_Filing & Pooled\_PS\_Sym & 89.89\% & 94.52\% & 45.80\% & 1.221 & 0.20054 & 90.10\% & 88.97\% & +1.13 \\
+0.10 (90\%) & M3\_Filing & EM\_PS\_Sym & 89.83\% & 94.50\% & 45.88\% & 1.228 & 0.20069 & 89.77\% & 90.22\% & -0.45 \\
+0.10 (90\%) & M3\_Filing & EM\_PS\_Asym & 89.78\% & 94.48\% & 45.98\% & 1.230 & 0.20103 & 89.75\% & 90.13\% & -0.38 \\
+0.05 (95\%) & B5\_Base & Terminal\_NormCQR & 91.07\% & 95.03\% & 44.34\% & 1.000 & 0.26211 & 92.96\% & 82.17\% & +10.80 \\
+0.05 (95\%) & B5\_Base & EM\_PS\_Sym & 94.91\% & 97.28\% & 46.51\% & 1.205 & 0.24290 & 94.83\% & 95.27\% & -0.44 \\
+0.05 (95\%) & M3\_Filing & ABM\_Reflection & 94.05\% & 96.78\% & 45.93\% & 1.119 & 0.24155 & 94.32\% & 92.80\% & +1.53 \\
+0.05 (95\%) & M3\_Filing & Pooled\_PS\_Sym & 94.84\% & 97.20\% & 45.67\% & 1.168 & 0.24131 & 95.10\% & 93.60\% & +1.50 \\
+0.05 (95\%) & M3\_Filing & EM\_PS\_Sym & 94.77\% & 97.19\% & 46.28\% & 1.179 & 0.24084 & 94.72\% & 95.10\% & -0.38 \\
+0.05 (95\%) & M3\_Filing & EM\_PS\_Asym & 94.70\% & 97.15\% & 46.21\% & 1.178 & 0.24128 & 94.69\% & 94.99\% & -0.30 \\
+\bottomrule
+\end{tabular}%
+}\ifdim\wd0>\linewidth\resizebox{\linewidth}{!}{\box0}\else\box0\fi}
+\vspace{3pt}
+\parbox{\linewidth}{\scriptsize\emph{Notes:} Whipsaw reports $\Prob(C^{\mathrm{term}}=1 \mid C^{\mathrm{path}}=0)$. W. Ratio normalizes mean interval width by \texttt{B5\_Base | Terminal\_NormCQR} at the matching $\alpha$. $p_{\mathrm{MCS}}^{\mathrm{Cal}}$ spans calibrated path candidates (excluding Terminal baseline and raw direct-path).}
+\end{table}

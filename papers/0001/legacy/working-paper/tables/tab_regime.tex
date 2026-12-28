@@ -1,0 +1,22 @@
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.5pt}
+  \caption{样本、事件状态与隔夜风险特征（评估期 2023-07-03 至 2026-11-17，$n=393{,}663$ 条完整 5 日路径）}
+  \label{tab:regime}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    \makecell{财报状态} & \makecell{观测数} & \makecell{占比 (\%)} & \makecell{5 日标准差 (\%)} & \makecell{平均路径幅度 (\%)} & \makecell{隔夜方差占比 (\%)} & \makecell{隔夜首次越界占比 (\%)} \\
+    \midrule
+    披露后 & 38,134 & 9.69 & 3.64 & 4.83 & 33.76 & 13.95 \\
+    安静期 & 279,389 & 70.97 & 3.73 & 4.76 & 34.82 & 15.06 \\
+    预计披露窗口 & 76,140 & 19.34 & 5.55 & 6.30 & 50.28 & 32.81 \\
+    全样本 & 393,663 & 100.00 & 4.14 & 5.07 & 37.70 & 20.60 \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}
+  \begin{minipage}{0.94\linewidth}
+    \footnotesize
+    注：财报状态基于严格事前的 SEC 10-K/10-Q 披露历史构造；预计披露窗口为历史周年/披露间隔估计，并非真实公告日。路径幅度为 $M_{i,t}-m_{i,t}$ 的样本均值；隔夜方差占比为 5 日总方差中隔夜步的占比；隔夜首次越界占比为路线 B 主模型（M3 + ACI）首次越界发生在隔夜步的比例。数据来源：\texttt{paper/data/regime\_descriptives.csv}；无条件下覆盖率见正文。
+  \end{minipage}
+\end{table}

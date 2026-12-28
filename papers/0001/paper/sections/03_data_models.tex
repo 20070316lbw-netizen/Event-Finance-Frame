@@ -1,0 +1,36 @@
+\section{Data, Path Construction, and Forecasting Models}\label{sec:data}
+
+\subsection{Point-in-Time Equity Universe and 5-Minute Path Construction}
+
+The source panel contains 581,473 observations. We match ticker and forecast date to historical membership spells, leaving 555,279 rows before feature, path and settlement filters. Membership is required on the forecast date. The estimand is conditional on an observable five-day path. Missing delisting proceeds prevent a comprehensive accounting of exits, so this design may underrepresent adverse events.
+
+Each trading day's 1-minute regular-session bars ($09{:}30$--$16{:}00$) are aggregated into $78$ consecutive 5-minute buckets (with missing buckets forward-filled from prior close or open) plus one overnight return step ($r_{i,t}^{\mathrm{ov}} = r_{i,t} - \ln(C_{i,t}/O_{i,t})$), producing $79$ steps per day and $395$ steps per 5-day holding horizon. Excess returns subtract the equal-weighted cross-sectional average of valid stocks in the tracked minute feed at each 5-minute bucket and overnight step. Reconstructed 5-day terminal cumulative path returns match daily log excess returns $Y_{i,t}$ to within $4.42 \times 10^{-8}$. Crucially, path extrema $(m_{i,t}, M_{i,t})$ are treated as settled training labels, evaluation targets and calibration feedback---they never enter model covariates.
+
+We fix the last permissible outcome date at October~8, 2026, the end of the periodic filing snapshot. The resulting panel contains 508,016 complete rows. Out-of-fold forecasts begin in April~2023. The evaluation spans July~3, 2023 through October~1, 2026, covering 378,509 distinct stock--dates, 816 forecast dates and 507 tickers. The final month contains one origin date. The 395 monitoring positions include filled grid cells. We separately assess sparse trading days and a benchmark restricted to contemporaneous constituents.
+
+\subsection{Ex-Ante SEC Filing-Cycle Regimes}
+
+Corporate Form~10-K and Form~10-Q filings exhibit regular quarterly periodicity \citep{griffin2003got,savor2016earnings}. Using SEC EDGAR filing dates (\texttt{filing\_calendar}), we align each stock--date observation strictly prior to forecast close ($\text{date} > \text{filed}$, excluding contemporaneous filing dates) and construct two observable clocks: days since the most recent periodic filing ($\mathrm{dsf}_{i,t}$) and the anniversary countdown relative to the fourth most recent distinct filing date plus 365 calendar days ($\mathrm{ann}_{i,t}$). From these clocks we form 11 strictly ex-ante filing features: a filing-history indicator, three anniversary window dummies ($\mathrm{ann}_{i,t} \in [-4,0]$, $[1,5]$, $[6,10]$), a late-cycle due indicator ($\mathrm{dsf}_{i,t} \in [78,98]$), a post-filing indicator ($\mathrm{dsf}_{i,t} \in [1,10]$ outside due windows), sine and cosine cycle harmonics ($\sin/\cos(2\pi \cdot \min(\mathrm{dsf}_{i,t},120)/91.25)$), and three interactions multiplying the anniversary/due flags by 5-day realized total volatility ($\mathrm{total\_vol\_5d}$).
+
+Every observation is assigned to one of three mutually exclusive regimes:
+\begin{itemize}
+  \item $\Due$ ($G_{i,t} = 2$): $\mathrm{ann}_{i,t} \in [-4, 10]$ or $\mathrm{dsf}_{i,t} \in [78, 98]$;
+  \item $\Post$ ($G_{i,t} = 0$): not $\Due$ and $\mathrm{dsf}_{i,t} \in [1, 10]$;
+  \item $\Quiet$ ($G_{i,t} = 1$): all remaining trading days.
+\end{itemize}
+The due state comprises 70,665 observations (18.67\%) with five-day volatility of 5.48\%, compared with 3.68\% for quiet observations. For validation only, we map tickers to CIKs as of each forecast and check for a 10-K or 10-Q filed in $(t,t+5]$ on the trading calendar. We observe 27,737 hits among 70,665 due windows and 933 among 268,220 mapped quiet windows. Another 1,632 quiet windows lack a CIK. A single filing can enter several overlapping windows. The resulting probabilities describe stock--dates, not distinct announcements. Filing dates may differ from public earnings releases.
+
+\input{tables/tab_sample_regime}
+
+\subsection{Feature Sets, Forecasting Models, and Purged Expanding Protocol}
+
+To isolate multi-frequency information from filing-cycle conditioning, we organize 50 ex-ante covariates into partly overlapping feature blocks (detailed in Appendix Table~\ref{tab:models_appendix}):
+\begin{itemize}
+  \item \texttt{Daily\_18}: 11 daily return, momentum, downside semivariance, Garman--Klass \citep{garman1980estimation}, and EWMA volatility features plus 7 daily market and cross-sectional dispersion controls;
+  \item \texttt{Intraday\_28}: 21 high-frequency HAR realized volatility, jump component, bipower variation, positive/negative semivariance, overnight share, realized skewness, and volatility-of-volatility measures \citep{andersen2003modeling,barndorff2004power,corsi2009simple,lou2019tug} plus the 7 market controls;
+  \item \texttt{Base\_39}: union of all 39 non-filing daily, high-frequency, and market features;
+  \item \texttt{Full\_50}: \texttt{Base\_39} augmented with the 11 strictly ex-ante filing-cycle features.
+\end{itemize}
+Across these feature blocks we train 14 model architectures spanning unconditional empirical quantiles (\texttt{B0\_Hist}), parametric Student-$t$ volatility models (\texttt{B1\_EWMA\_t}, \citealp{riskmetrics1996}, and Ridge-HAR \texttt{B2\_HAR\_t}), Huberized $L_2$-regularized linear quantile regressions \citep[\texttt{B3\_Daily}, \texttt{B4\_HF}, \texttt{B5\_Base}, \texttt{B5\_Filing},][]{koenker1978regression}, LightGBM quantile trees \citep[\texttt{M1\_Daily}, \texttt{M2\_Base}, \texttt{M2\_Filing},][]{ke2017lightgbm}, 50/50 linear--tree quantile ensembles (\texttt{M3\_Base}, \texttt{M3\_Filing}), and direct path-extremum LightGBM models (\texttt{DP\_Base}, \texttt{DP\_Filing}) that fit $\hat{q}^{\alpha/2}$ directly on $m_{i,t}$ and $\hat{q}^{1-\alpha/2}$ directly on $M_{i,t}$.
+
+All models are re-estimated quarterly on an expanding window beginning 2023Q2. For every prediction quarter starting on $Q_k$, training rows are purged strictly to satisfy $\mathrm{label\_end}_{i,s} < Q_k$, guaranteeing zero overlap between training targets and test entry dates.

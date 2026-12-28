@@ -1,0 +1,45 @@
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\caption{Economic Risk-Management Diagnostics: Volatility Targeting and Stop-Loss Overlays}
+\label{tab:economic}
+{\setbox0=\hbox{%
+\begin{tabular}{llrrrrrrr}
+\toprule
+\multicolumn{9}{l}{Panel A averages across all five non-overlapping 5-day phases; Panel B evaluates 5m exact stop-outs.} \\
+\midrule
+\multicolumn{9}{l}{\textbf{Panel A: Non-Overlapping Five-Day Rebalanced Portfolios (10 bps One-Way Cost, 5-Phase Mean)}} \\
+\midrule
+Model & Strategy & Net Ret & Real Vol & Vol Err & Net Sharpe & Max DD & Weekly 5\% ES & 5d Turn \\
+\midrule
+EqualWeight & ew & 12.93\% & 12.96\% & 2.96 pp & 1.004 & -14.95\% & -3.80\% & 2.90\% \\
+B3\_Daily\_Pooled & inv\_w & 11.37\% & 12.35\% & 2.35 pp & 0.935 & -14.11\% & -3.67\% & 7.07\% \\
+B5\_Base\_Pooled & inv\_w & 11.37\% & 12.49\% & 2.49 pp & 0.927 & -14.42\% & -3.71\% & 7.88\% \\
+M3\_Base\_Pooled & inv\_w & 11.32\% & 12.49\% & 2.49 pp & 0.923 & -14.47\% & -3.71\% & 7.83\% \\
+M3\_Filing\_Pooled & inv\_w & 11.17\% & 12.49\% & 2.49 pp & 0.911 & -14.46\% & -3.72\% & 11.13\% \\
+B5\_Base\_Pooled & inv\_down & 11.28\% & 12.49\% & 2.49 pp & 0.920 & -14.43\% & -3.70\% & 9.40\% \\
+M3\_Filing\_Pooled & inv\_down & 11.05\% & 12.50\% & 2.50 pp & 0.902 & -14.50\% & -3.72\% & 12.41\% \\
+B1\_EWMA\_t\_Pooled & vt10 & 8.30\% & 9.89\% & 0.11 pp & 0.857 & -11.18\% & -3.03\% & 8.59\% \\
+B3\_Daily\_Pooled & vt10 & 8.13\% & 9.59\% & 0.41 pp & 0.863 & -10.85\% & -2.94\% & 8.05\% \\
+B5\_Base\_Pooled & vt10 & 8.72\% & 9.79\% & 0.21 pp & 0.904 & -10.90\% & -2.95\% & 8.93\% \\
+M3\_Base\_Pooled & vt10 & 8.87\% & 9.96\% & 0.04 pp & 0.904 & -11.11\% & -3.01\% & 8.79\% \\
+M3\_Filing\_Pooled & vt10 & 8.48\% & 10.17\% & 0.17 pp & 0.852 & -11.75\% & -3.14\% & 10.51\% \\
+M3\_Filing\_EM & vt10 & 8.52\% & 10.25\% & 0.25 pp & 0.850 & -11.92\% & -3.16\% & 11.31\% \\
+\midrule
+\multicolumn{9}{l}{\textbf{Panel B: Intra-Horizon Stop-Loss / Margin-Call Overlay ($N = 378{,}509$ Hedged 5d Paths, Log Excess Return Units)}} \\
+\midrule
+Interval Rule & \multicolumn{1}{r}{Stop Rate} & Quiet / Due & Due/Q & Whipsaw & Unc. Whip. & Forgone & Net Drag & CVaR5 Imp (A/D) \\
+\midrule
+B5\_Base | Terminal\_NormCQR & \multicolumn{1}{r}{8.94\%} & 7.90\% / 14.03\% & 1.78$\times$ & 45.14\% & 4.04\% & 230.6 & -1.21 & +75.6 / +185.5 \\
+B5\_Base | ABM\_Reflection & \multicolumn{1}{r}{5.55\%} & 4.59\% / 10.19\% & 2.22$\times$ & 44.59\% & 2.48\% & 238.1 & -0.52 & +45.6 / +143.9 \\
+B5\_Base | Pooled\_PS\_Sym & \multicolumn{1}{r}{5.17\%} & 4.24\% / 9.73\% & 2.29$\times$ & 44.14\% & 2.28\% & 242.6 & -0.43 & +42.0 / +138.6 \\
+M3\_Filing | Pooled\_PS\_Sym & \multicolumn{1}{r}{5.26\%} & 5.22\% / 5.64\% & 1.08$\times$ & 45.39\% & 2.39\% & 228.8 & -0.49 & +35.2 / +76.5 \\
+M3\_Filing | EM\_PS\_Sym & \multicolumn{1}{r}{5.30\%} & 5.40\% / 4.98\% & 0.92$\times$ & 45.51\% & 2.41\% & 225.8 & -0.47 & +35.9 / +69.3 \\
+M3\_Filing | EM\_PS\_Asym & \multicolumn{1}{r}{5.06\%} & 5.08\% / 4.92\% & 0.97$\times$ & 45.47\% & 2.30\% & 227.2 & -0.44 & +34.4 / +68.0 \\
+\bottomrule
+\end{tabular}%
+}\ifdim\wd0>\linewidth\resizebox{\linewidth}{!}{\box0}\else\box0\fi}
+\vspace{3pt}
+\parbox{\linewidth}{\scriptsize\emph{Notes:} Panel A uses settled 5-day simple returns from \texttt{lab.prices} with 10 bps one-way turnover cost after the initial allocation. Panel B evaluates market-hedged 5-day paths stopped at the exact 5-minute lower breach step (minus 10 bps exit cost) in log excess return units ($y_{\mathrm{ex}}$); Forgone (bps) averages loss conditional on whipsaw stops, Net Drag (bps) averages trade-level stop impact across all paths, and CVaR5 Imp (A/D) reports 5\% expected-shortfall improvement in bps across All / Event\_Due paths.}
+\end{table}

@@ -1,0 +1,184 @@
+% !TeX program = xelatex
+% 汇报精简版：仅保留关键数据、核心图表与结论；完整内容见 main.tex
+\documentclass[11pt,a4paper]{ctexart}
+
+\usepackage[left=2.3cm,right=2.3cm,top=2.2cm,bottom=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,makecell}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+\linespread{1.25}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{2pt}
+\renewcommand{\arraystretch}{1.1}
+\setlist[itemize]{leftmargin=2em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=2em,itemsep=1pt,topsep=2pt}
+
+\newcommand{\Due}{\textup{Due}}
+\newcommand{\Quiet}{\textup{Quiet}}
+
+\title{\bfseries 终点安全不等于路径安全\\[4pt]
+\large 财报周期、多频信息与五日风险区间共形预测（汇报精简版）}
+\author{\small Event-Finance-Frame 项目}
+\date{\small 2026 年 12 月}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent 基于 2022.03--2026.11 标普 500 成分股日频与 5 分钟行情，在 393,663 条完整 5 日路径上回答：\textbf{终点覆盖率达标，是否意味着持有期路径安全？} 答案是否定的。名义 90\% 终点区间的终点覆盖约 89.9\%，但路径安全仅约 81.7\%；44.7\% 的路径越界是终点回到区间内的“假突破”，20.6\% 的首次越界发生在隔夜跳空。财报周期窗口（占 19.34\%）波动率约为安静期的 1.5 倍，汇总校准在该窗口仅覆盖约 82\%；Event-Mondrian 分层校准把覆盖差从 +9.4pp 压到 0 附近。纳入 11 维财报特征的 M4 混合模型在终点 MCS 中排名第一；路径上确界共形以约 22\%--26\% 的宽度代价把路径安全率提升到约 89.6\%--89.9\%，事件窗口路径安全从 70.5\% 提升至约 90\%。138 次安慰剂抽样无一超越真实财报日历。
+\end{abstract}
+
+\section{研究设计要点}
+
+\begin{itemize}
+  \item \textbf{样本}：标普 500 历史成分股；评估期 2023-07-03 至 2026-11-17，849 个交易日、507 只股票、393,663 条可评分 5 日路径。
+  \item \textbf{目标}：未来 5 日累计超额对数收益 $y_{i,t}$；路径由每日 78 个 5 分钟收盘 + 1 个隔夜步构成，5 日共 395 步，记路径最小/最大值为 $m_{i,t}, M_{i,t}$。
+  \item \textbf{核心不等式}：路径安全 $\{m\ge L,\ M\le U\}\subseteq$ 终点覆盖 $\{y\in[L,U]\}$，故路径安全率 $\le$ 终点覆盖率，差额全部来自“假突破”。
+  \item \textbf{财报状态}（严格事前，基于 SEC 10-K/10-Q 历史披露日）：披露后 / 安静期（\Quiet）/ 预计披露窗口（\Due）。
+  \item \textbf{模型}：B5 = 37 维多频线性分位数回归；M3 = 同特征 LightGBM；M4 = B5 与 M3 1:1 混合；“+财报”再加 11 维财报周期特征（共 48 维）。季度扩展窗口训练，仅用已结算样本。
+  \item \textbf{校准}：63 日滚动 NormCQR（Pooled）；Event-Mondrian 按三个财报状态分组取分位数；路径上确界共形以 $s^{sup}=\max\{(q^{05}-m)/w,\ (M-q^{95})/w\}$ 直接校准“全程不触界”；ABM 反射（半宽 $\times 1.19$）作为高斯基准。
+  \item \textbf{评价}：覆盖率、均宽、区间得分 IS / 路径区间得分 PathIS（越小越好）；DM-HAC 检验与 MCS 模型置信集。
+\end{itemize}
+
+\begin{table}[H]
+  \centering\footnotesize\setlength{\tabcolsep}{4pt}
+  \caption{财报状态与风险特征（$n=393{,}663$）}
+  \label{tab:regime}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    财报状态 & 观测数 & 占比 (\%) & 5 日标准差 (\%) & 路径幅度 (\%) & 隔夜方差占比 (\%) & 隔夜首次越界 (\%) \\
+    \midrule
+    披露后 & 38,134 & 9.69 & 3.64 & 4.83 & 33.76 & 13.95 \\
+    安静期 & 279,389 & 70.97 & 3.73 & 4.76 & 34.82 & 15.06 \\
+    \textbf{预计披露窗口} & 76,140 & \textbf{19.34} & \textbf{5.55} & \textbf{6.30} & \textbf{50.28} & \textbf{32.81} \\
+    全样本 & 393,663 & 100.00 & 4.14 & 5.07 & 37.70 & 20.60 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{核心结果}
+
+\subsection{多频信息与模型比较}
+
+5 日、NormCQR 下：B5 的 IS 为 0.17503（覆盖 89.87\%），M4 为 0.17518，M3 为 0.17713。相同特征下 LightGBM 并不优于线性分位数回归（B5 vs M3：DM $=4.21$）；混合模型 M4 显著优于 M3（DM $=-7.61$）。高频信息价值随期限衰减：纯高频 HAR 模型 B4 相对日频 B3 在 1 日改进约 1.3\%，5 日约 0.43\%，21 日反而变差。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig1_horizon_models.pdf}
+  \caption{多频信息与模型比较。左：相对 B3 的区间得分改进（$H=1,5,21$）；右：5 日终点 IS 与 90\% MCS（蓝色为进入 MCS 的模型）。}
+\end{figure}
+
+\subsection{终点覆盖 $\neq$ 路径安全}
+
+\begin{itemize}
+  \item 终点覆盖 89.87\%，路径安全仅 81.67\%，\textbf{缺口约 8 个百分点}；路径越界率 18.34\%，其中 44.7\% 为假突破。
+  \item \Due 窗口：路径越界 29.99\% vs 终点越界 18.11\%（缺口 11.87pp）；\Quiet：15.93\% vs 8.54\%（缺口 7.40pp）。
+  \item 首次越界按持有日：1.51\% / 2.98\% / 4.13\% / 4.77\% / 4.95\%；隔夜仅占 395 步中的 5 步，却贡献 20.6\% 的首次越界。
+  \item 与 ABM 比较“前低后反超”：$t=1$ 日实测生存 98.49\% < ABM 99.88\%；$t=5$ 日 81.66\% > ABM 79.22\%。
+  \item 监控频率：柱内高低价代理把越界率从 18.34\% 提高到 19.53\%；1 分钟网格仅多 0.52pp，结论不变。
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig2_terminal_path_gap.pdf}
+  \caption{终点—路径缺口。左：首次越界的持有日分布（隔夜/盘中拆分）；右：实测双边生存曲线与 ABM 基准，虚线为终点覆盖 89.80\% 水平。}
+\end{figure}
+
+\subsection{财报周期与 Event-Mondrian 校准}
+
+Pooled 校准下，B5 终点区间 \Quiet/\Due 覆盖为 91.56\%/82.21\%（差 +9.35pp），路径区间为 84.15\%/70.52\%（差 +13.63pp）。Event-Mondrian 将终点调整为 89.80\%/90.13\%，路径调整为 89.70\%/90.15\%，并使 B5 的 IS 从 0.17503 降至 0.17219（DM $=-4.96$）。
+
+加入财报特征效果更大：B5/M3/M4 的 IS 分别降至 0.17126/0.17185/0.17067（DM $=-7.52/-8.53/-8.11$），且优于“基准模型 + Event-Mondrian”。M4+财报 Pooled 在 18 个校准后候选组合的 MCS 中排名第 1。\textbf{结论：特征入模与事后分层是互补的，特征入模更有效。}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig3_event_risk_coverage.pdf}
+  \caption{事件窗口风险与条件覆盖（B5 基准）。左：各状态 5 日标准差与路径幅度；右：Pooled 与 Event-Mondrian 下终点/路径覆盖率，虚线为 90\%。}
+\end{figure}
+
+\begin{table}[H]
+  \centering\footnotesize\setlength{\tabcolsep}{4pt}
+  \caption{五日终点区间：特征入模 × 校准方式（名义覆盖 90\%）}
+  \label{tab:terminal}
+  \begin{tabular}{llrrrrrr}
+    \toprule
+    模型 & 校准 & 覆盖 (\%) & 均宽 (\%) & IS & Quiet 覆盖 & Due 覆盖 & Quiet$-$Due (pp) \\
+    \midrule
+    B5 基准 & Pooled & 89.87 & 11.84 & 0.1750 & 91.56 & 82.21 & +9.35 \\
+    B5 基准 & Event-Mondrian & 89.87 & 12.08 & 0.1722 & 89.80 & 90.13 & $-$0.33 \\
+    M4 基准 & Pooled & 89.74 & 11.76 & 0.1752 & 91.46 & 82.11 & +9.35 \\
+    M4 基准 & Event-Mondrian & 89.70 & 11.97 & 0.1723 & 89.65 & 89.93 & $-$0.28 \\
+    B5+财报 & Pooled & 89.90 & 11.93 & 0.1713 & 90.08 & 88.96 & +1.12 \\
+    M3+财报 & Pooled & 89.67 & 11.88 & 0.1719 & 89.79 & 89.03 & +0.76 \\
+    \textbf{M4+财报} & \textbf{Pooled} & 89.79 & 11.82 & \textbf{0.1707} & 89.90 & 89.12 & +0.78 \\
+    M4+财报 & Event-Mondrian & 89.69 & 11.88 & 0.1711 & 89.65 & 89.93 & $-$0.28 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{路径安全共形校准}
+
+B5 终点区间路径安全仅 81.67\%（\Due 70.52\%）。ABM 反射放大约 19.2\% 后达 88.65\%，但 \Due 仍仅 78.70\%；路径上确界共形（宽度比 1.235）达 89.74\%；再叠加 Event-Mondrian（宽度比 1.258），总体 89.79\%、\Due 90.15\%。M4+财报 Pooled 路径组合以 1.225 倍宽度达到 89.61\%，PathIS 0.2024，在 24 个路径候选组合 MCS 中排名第 1。代价：路径区间终点覆盖升至约 94\%。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig4_path_frontier.pdf}
+  \caption{宽度—安全前沿与分状态路径安全率，虚线为 90\% 目标。}
+\end{figure}
+
+\begin{table}[H]
+  \centering\footnotesize\setlength{\tabcolsep}{4pt}
+  \caption{五日路径安全：终点区间、ABM 反射与路径上确界共形}
+  \label{tab:path}
+  \begin{tabular}{llrrrrr}
+    \toprule
+    模型 & 路径校准 & 路径安全 (\%) & 终点覆盖 (\%) & 宽度比 & PathIS & Due 路径安全 (\%) \\
+    \midrule
+    B5（基准） & 终点区间 & 81.67 & 89.87 & 1.000 & 0.2191 & 70.52 \\
+    B5（基准） & ABM 反射 & 88.65 & 93.70 & 1.192 & 0.2091 & 78.70 \\
+    B5（基准） & Pooled 路径 & 89.74 & 94.29 & 1.235 & 0.2090 & 80.09 \\
+    B5（基准） & Event 路径 & 89.79 & 94.49 & 1.258 & 0.2041 & \textbf{90.15} \\
+    M4（+财报） & ABM 反射 & 88.63 & 93.82 & 1.189 & 0.2025 & 87.80 \\
+    \textbf{M4（+财报）} & \textbf{Pooled 路径} & 89.61 & 94.35 & 1.225 & \textbf{0.2024} & 88.59 \\
+    M4（+财报） & Event 路径 & 89.53 & 94.31 & 1.233 & 0.2026 & 89.91 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{首次越界的生存分析}
+
+测试集 184,146 条路径：Uno $C$ 从 KM 的 0.500 提高到 CoxPH（多频）0.573、Weibull AFT 0.574；BSS 约 +0.4\%，幅度温和但稳定。ABM（已实现波动率）$C=0.579$ 但 BSS $=-10.6\%$，说明排序能力不等于概率校准。高频变量块在三类事件上联合显著；上破方向 har\_tot\_w 的 HR 为 1.058（$p_{boot}=6.3\times10^{-6}$）。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig5_competing_risk_hr.pdf}
+  \caption{竞争风险模型的关键风险比（95\% 区块自助置信区间）。几何变量含机械成分，不作因果解释。}
+\end{figure}
+
+\section{稳健性（摘要）}
+
+\begin{itemize}
+  \item \textbf{安慰剂}：6 类共 138 次抽样（行置换、日期平移、CIK 互换、日内置换、特征端互换、+45 天反相），\textbf{0 次超过真实财报日历}。CIK 互换仅保留约 4\% 终点收益，说明效果与公司个体披露日绑定。
+  \item \textbf{截止日复验}（$n=381,299$）：Event-Mondrian 终点 $\Delta$IS $=-0.0027$（DM $=-5.04$），\Due 覆盖 82.4\% → 90.4\%。
+  \item \textbf{冻结切分审计}（2025-04-08 切分）：多频+财报相对多频路径评分差 $-0.00776$，95\% 区间 $[-0.0111,-0.0044]$，\Due 覆盖 77.8\% → 86.7\%。
+  \item \textbf{早期样本}（2014--2021，样本外 2018--2021）：财报周期特征方向一致，路径评分 0.18912 → 0.18691。
+  \item \textbf{经济价值}：10\% 目标波动率组合，M3 实现波动率 9.67\%（跟踪误差 0.33pp），仅作辅助证据。
+\end{itemize}
+
+\section{结论与局限}
+
+\begin{enumerate}
+  \item 终点覆盖是必要但不充分的指标：风险报告应同时披露路径安全率与监控频率。
+  \item 财报周期是事前可得、可解释的分组变量；分层校准修正条件覆盖，特征入模提升效率，二者应结合。
+  \item 路径安全需显式校准，ABM 高斯反射在事件窗口明显欠覆盖。
+\end{enumerate}
+
+\noindent\textbf{局限}：5 分钟离散监控可能低估连续越界；财报窗口为历史节奏估计而非真实公告日；样本限于 2022--2026 年标普 500；路径区间宽 22\%--26\%；DQ 检验全部拒绝，共同冲击下条件覆盖仍不完美；未做多重比较校正。
+
+\end{document}

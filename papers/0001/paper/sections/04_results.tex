@@ -1,0 +1,57 @@
+\section{Empirical Results}\label{sec:results}
+\subsection{What changes when risk is monitored during the holding period?}
+The pooled normalized terminal interval for M3 Base covers 90.03\% of endpoints. Only 82.01\% of paths remain inside it. Of the paths that leave the band, 44.61\% recover by the fifth close. Overnight opens account for 20.16\% of first breaches overall and 33.39\% in due windows. Mean lower and upper overshoots are 82.43 and 62.90 basis points. The corresponding linear B5 Base figures are 90.12\% and 82.17\%. Table~\ref{tab:terminal} reports the terminal comparisons.
+
+\input{tables/tab_terminal_main}
+
+We resample consecutive blocks of forecast dates, retaining the entire daily cross-section and computing the ratio of total hits to total observations. With 2,000 circular draws and 21-day blocks, the 95\% percentile interval for the M3 gap is 7.29--8.83 percentage points. The corresponding intervals are 7.41--8.71 and 7.23--8.89 for blocks of 5 and 63 dates. These intervals condition on fitted forecasts. The gap is positive in all four calendar segments, including the partial years 2023 and 2026.
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig02_terminal_path_gap.pdf}
+\caption{First breaches by holding day and session, alongside empirical survival and diffusion benchmarks.}
+  \label{fig:terminal_path_gap}
+\end{figure}
+\subsection{The filing window and conditional coverage}
+B5 Base terminal calibration covers 82.72\% of due-window endpoints. Its due-window path safety falls to 71.52\%. The corresponding M3 Base path safety is 71.32\%. The difference between endpoint and path coverage for M3 Base reaches 11.34 points in the due state, compared with 7.28 points in quiet periods.
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig03_event_risk_coverage.pdf}
+\caption{Coverage across filing states for terminal and path forecasts.}
+  \label{fig:event_risk_coverage}
+\end{figure}
+\subsection{Path calibration and the cost of conditional coverage}
+M3 Filing with pooled symmetric path calibration covers 89.93\% of all paths and 88.97\% of due paths. Event-Mondrian calibration moves these rates to 89.83\% and 90.22\%. Its 21-day block interval for overall coverage is 88.64--90.92\%. The mean path score rises slightly from 0.20054 to 0.20069. Closer conditional coverage can therefore come at a small cost in aggregate score. The reflection benchmark has a slightly lower mean path score of 0.20045 but covers only 88.16\% of due paths. The symmetric regime model uses 1.228 times the mean width of the B5 terminal reference. Against the directly fitted path-extremum model with identical calibration, the daily mean path score difference is $-0.00176$ ($t=-3.50$, $p=0.00047$). For sensitivity to the nominal target, we hold the original quantile forecasts fixed and vary the calibration level. The same specification covers 80.03\% and 94.77\% at targets of 80\% and 95\%.
+\input{tables/tab_path_main}
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig04_path_frontier.pdf}
+\caption{Width, path coverage and filing-state performance at the 90\% target.}
+  \label{fig:path_frontier}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig05_dynamic_coverage.pdf}
+\caption{Monthly path coverage. October 2026 contains only one forecast date.}
+  \label{fig:dynamic_coverage}
+\end{figure}
+\subsection{Nested information comparisons}
+We construct each horizon independently from the return panel before five-day completeness filtering. The outcome must settle by October~8. Each comparison uses the same eligible rows within a horizon and the same quarterly linear quantile regression with pooled normalized calibration. Daily contains 15 features. DailyMarketHF adds three market intraday series, giving the original B3 specification. Base adds 21 stock-level intraday features. DailyClock and BaseClock add eight calendar terms to Daily and Base, respectively. Filing adds three volatility interactions to BaseClock. The horizon tests use daily mean loss differentials with HAC lag $H$. Reported gains use observation-weighted scores. The multiple contrasts are exploratory.
+
+Adding all intraday variables to Daily lowers the interval score by 1.55\%, 1.12\%, 0.82\% and 0.16\% at one, five, ten and 21 days. Only the longest contrast is statistically indistinguishable from zero ($p=0.645$). Adding filing features to Base yields gains of 0.45\%, 2.01\%, 2.16\% and 1.46\% over the same horizons ($p=0.0013$ at 21 days). The eight clock terms account for most of this difference. Adding just the three volatility interactions to BaseClock produces no individually significant gain at any horizon. Sample sizes fall from 380,400 to 370,972 because longer outcomes must settle before the same cutoff.
+At 21 days, a separate comparison holds the linear--tree ensemble fixed. M3 Filing reduces the interval score from 0.34866 to 0.34217 relative to M3 Base, a 1.86\% improvement across 370,972 observations ($t=-4.10$, $p=0.000042$, 800 forecast dates).
+\input{tables/tab_horizons}
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig01_horizon_models.pdf}
+\caption{Nested feature gains across four horizons and the five-day terminal model confidence set.}
+  \label{fig:horizon_models}
+\end{figure}
+\subsection{First-passage survival}
+We model the first crossing as a lower or upper event and censor unbreached paths at day five. Training outcomes settle strictly before April~8, 2025. Testing begins on that date. There are 206,879 training, 2,315 purged and 169,315 test observations. Adding filing information increases lower-first concordance from 0.516 to 0.604, although integrated Brier loss rises from 0.205 to 0.207. Per standard deviation of the due indicator, both cause-specific hazard ratios round to 1.299. We account for simultaneous crossings across stocks using Efron risk sets for the daily score contributions and use a Breslow approximation for block-bootstrap refits. Cause-specific Cox coefficients summarize associations conditional on remaining at risk. The proportional-hazards diagnostic cautions against interpreting them as constant effects throughout the holding period. In the 114,480-path monitoring subsample, first-breach incidence increases from 17.01\% at five-minute closes to 17.57\% at one-minute closes. The high--low proxy cannot identify the ordering of moves within a bar.
+\input{tables/tab_survival}
+\begin{figure}[htbp]
+\centering
+  \includegraphics[width=\linewidth]{fig06_competing_risk_hr.pdf}
+\caption{Cause-specific hazard ratios per standard deviation of each predictor.}
+  \label{fig:competing_risk}
+\end{figure}

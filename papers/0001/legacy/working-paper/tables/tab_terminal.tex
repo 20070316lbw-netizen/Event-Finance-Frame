@@ -1,0 +1,30 @@
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \caption{五日终点区间：特征入模（Base vs Filing）× 校准方式（Pooled vs Event-Mondrian）}
+  \label{tab:terminal}
+  \begin{tabular}{llrrrrrr}
+    \toprule
+    \makecell{模型} & \makecell{校准} & \makecell{覆盖 (\%)} & \makecell{均宽 (\%)} & \makecell{区间得分} & \makecell{Quiet 覆盖 (\%)} & \makecell{Due 覆盖 (\%)} & \makecell{Quiet$-$Due (pp)} \\
+    \midrule
+    B5 基准 & Pooled & 89.87 & 11.84 & 0.1750 & 91.56 & 82.21 & +9.35 \\
+    B5 基准 & Event-Mondrian & 89.87 & 12.08 & 0.1722 & 89.80 & 90.13 & -0.33 \\
+    M3 基准 & Pooled & 89.65 & 11.86 & 0.1771 & 91.36 & 82.18 & +9.18 \\
+    M3 基准 & Event-Mondrian & 89.61 & 12.06 & 0.1742 & 89.59 & 89.75 & -0.16 \\
+    M4 基准 & Pooled & 89.74 & 11.76 & 0.1752 & 91.46 & 82.11 & +9.35 \\
+    M4 基准 & Event-Mondrian & 89.70 & 11.97 & 0.1723 & 89.65 & 89.93 & -0.28 \\
+    B5+财报 & Pooled & 89.90 & 11.93 & 0.1713 & 90.08 & 88.96 & +1.12 \\
+    B5+财报 & Event-Mondrian & 89.79 & 12.01 & 0.1717 & 89.76 & 89.97 & -0.21 \\
+    M3+财报 & Pooled & 89.67 & 11.88 & 0.1719 & 89.79 & 89.03 & +0.76 \\
+    M3+财报 & Event-Mondrian & 89.55 & 11.93 & 0.1723 & 89.51 & 89.77 & -0.26 \\
+    M4+财报 & Pooled & 89.79 & 11.82 & 0.1707 & 89.90 & 89.12 & +0.78 \\
+    M4+财报 & Event-Mondrian & 89.69 & 11.88 & 0.1711 & 89.65 & 89.93 & -0.28 \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}
+  \begin{minipage}{0.94\linewidth}
+    \footnotesize
+    注：名义覆盖率为 90\%，评估样本 $n=393{,}663$。B5/M3/M4 分别代表全特征线性分位数、多频 LightGBM 与 1:1 混合模型；基准为 37 维多频特征，+财报为加入 11 维严格事前财报周期特征。IS 越小越好。表中仅列 Pooled 与 Event-Mondrian；Raw 与 EW 版本见路线 C 输出。MCS 候选集为 6 个模型 × {Pooled, Event-Mondrian, Event-Mondrian EW} 共 18 个组合，不含 Raw 与 Pooled\_EW；90\% MCS 含 7/18、95\% 含 10/18。M4（+财报）+Pooled 在候选集内排名第 1（$p_{\mathrm{MCS}}=1$），其 Event-Mondrian 版本排名第 2（$p_{\mathrm{MCS}}=0.505$）。按行等权 IS，M4\_Filing Raw（0.17017）与 B5\_Filing Raw（0.17050）低于 M4\_Filing Pooled（0.17067）。
+  \end{minipage}
+\end{table}
