@@ -1,12 +1,14 @@
 import duckdb
 import numpy as np
 import pandas as pd
+import pytest
 from live import _bars, _lookup
 from src.path_lab import RESULTS_DB, _audit, _summary
 
 from event_finance_frame.metrics.path import monitor_path
 
 
+@pytest.mark.skipif(not RESULTS_DB.is_file(), reason="需要本地论文实验结果 results.duckdb")
 def test_dates_and_baseline():
     with duckdb.connect(str(RESULTS_DB), read_only=True) as c:
         audit = _audit(c)
@@ -42,6 +44,7 @@ def test_touch():
     assert stats["first_lower"] == 3
 
 
+@pytest.mark.skipif(not RESULTS_DB.is_file(), reason="需要本地论文实验结果 results.duckdb")
 def test_apple():
     row, hist, lo, hi = _lookup("AAPL", "2026-06-23", "M3_Filing", "term")
     assert hist.label_end.max() < row.date and hist.label_end.nunique() == 63

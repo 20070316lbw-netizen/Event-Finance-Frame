@@ -80,7 +80,7 @@ def build_regime_descriptives(s):
         rows.append({
             'filing_regime': str(reg),
             'regime_label': labels.get(reg, 'Total'),
-            'n': int(len(d)),
+            'n': len(d),
             'share_pct': round(len(d) / len(x) * 100.0, 4),
             'mean_5d': round(float(d['actual'].mean()), 6),
             'std_5d': round(float(d['actual'].std(ddof=1)), 6),
@@ -179,9 +179,9 @@ def build_sample_overview(ep, merged, s):
         ('raw_oof_eval_date_end', str(b_eval['date'].max().date())),
         ('scorable_predictions (可评分预测数)', int(merged['actual'].notna().sum())),
         ('unscorable_predictions (无标签/无完整路径)', int(merged['actual'].isna().sum())),
-        ('unscorable_last_5_days (最后5个交易日未到期)', int(len(last5))),
+        ('unscorable_last_5_days (最后5个交易日未到期)', len(last5)),
         ('unscorable_last_5_days_tickers', int(last5['ticker'].nunique())),
-        ('unscorable_corporate_events (33起退市/并购事件窗口)', int(len(scattered))),
+        ('unscorable_corporate_events (33起退市/并购事件窗口)', len(scattered)),
         ('unscorable_corporate_event_tickers', int(scattered['ticker'].nunique())),
         ('event_panel_direct_minus_scorable (特征缺失剔除)', int(len(ep_direct) - len(s))),
         ('event_panel_in_index_eval_rows (in_index 评估期全部行)', n_in_eval),
@@ -387,9 +387,9 @@ def build_regime_risk_benchmark(ep, s):
         rows.append({
             'filing_regime': str(reg),
             'regime_label': labels.get(reg, 'Total'),
-            'n': int(len(d)),
+            'n': len(d),
             'share_pct': round(len(d) / len(s) * 100.0, 4),
-            'train_n': int(len(tr)),
+            'train_n': len(tr),
             'train_q05_5d': round(q05, 6),
             'train_q95_5d': round(q95, 6),
             'interval_width': round(q95 - q05, 6),
@@ -468,10 +468,10 @@ def main():
     bench.to_csv(OUT_DIR / 'regime_risk_benchmark.csv', index=False)
     audit.to_csv(OUT_DIR / 'audit_clean.csv', index=False)
     summary = {
-        'eval_rows': int(len(s)), 'eval_days': int(s['date'].nunique()), 'eval_tickers': int(s['ticker'].nunique()),
+        'eval_rows': len(s), 'eval_days': int(s['date'].nunique()), 'eval_tickers': int(s['ticker'].nunique()),
         'eval_start': str(s['date'].min().date()), 'eval_end': str(s['date'].max().date()),
         'regime_counts': {str(k): int(v) for k, v in s['filing_regime'].value_counts().sort_index().items()},
-        'sample_overview_rows': int(len(overview)), 'terminal_path_gap_rows': int(len(gap)), 'audit_clean_rows': int(len(audit)),
+        'sample_overview_rows': len(overview), 'terminal_path_gap_rows': len(gap), 'audit_clean_rows': len(audit),
     }
     (ANALYSIS_DIR / 'build_summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2))
     print(json.dumps(summary, ensure_ascii=False, indent=2))

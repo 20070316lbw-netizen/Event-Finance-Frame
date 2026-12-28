@@ -422,7 +422,7 @@ def make_models_table() -> None:
     ]
     table_rows = []
     for a, b, c, d, e in rows:
-        table_rows.append("    " + " & ".join([a, b, c, d, e]) + " \\\\")
+        table_rows.append("    " + f"{a} & {b} & {c} & {d} & {e}" + " \\\\")
     header = (
         "    \\makecell{模型} & \\makecell{特征集} & \\makecell{维度} & "
         "\\makecell{估计方法} & \\makecell{说明} \\\\"

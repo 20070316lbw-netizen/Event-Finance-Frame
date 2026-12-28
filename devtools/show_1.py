@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import pandas as pd
 from sklearn.metrics import r2_score
 
 from event_finance_frame.config import DUCKDB_PATH, MINUTE_BARS_DB

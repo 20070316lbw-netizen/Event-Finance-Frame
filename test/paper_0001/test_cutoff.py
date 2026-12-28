@@ -6,10 +6,11 @@ from zipfile import ZipFile
 import duckdb
 import numpy as np
 import pandas as pd
-
+import pytest
 import sec_snapshot
-from src import FILING_CUTOFF, RESULTS_DB, TABLES_DIR
 from src.horizons import FEATURES
+
+from src import FILING_CUTOFF, RESULTS_DB, TABLES_DIR
 
 
 def test_nested():
@@ -66,6 +67,7 @@ def test_snapshot(tmp_path, monkeypatch):
     }
 
 
+@pytest.mark.skipif(not RESULTS_DB.is_file(), reason="需要本地论文实验结果 results.duckdb")
 def test_release():
     with duckdb.connect(str(RESULTS_DB), read_only=True) as db:
         for name, end in [

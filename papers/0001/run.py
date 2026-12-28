@@ -12,6 +12,8 @@ ROOT_DIR = PAPER_DIR.parents[1]
 if str(PAPER_DIR) not in sys.path:
     sys.path.insert(0, str(PAPER_DIR))
 
+import audit_before_ppt
+from src.benchmark import run_benchmark
 from src.data import build_results_db
 from src.exp_1_terminal_and_horizons import run_exp_1
 from src.exp_2_path_conformal import run_exp_2
@@ -19,13 +21,11 @@ from src.exp_3_first_passage_survival import run_exp_3
 from src.exp_4_placebo_and_robustness import run_exp_4
 from src.exp_5_economic_value import run_exp_5
 from src.make_latex_tables import generate_all_tables
+from src.matched import run_matched
+from src.permutation import permutation_controls
 
 from event_finance_frame.db import get_duckdb
 from src import RESULTS_DB
-from src.permutation import permutation_controls
-from src.benchmark import run_benchmark
-from src.matched import run_matched
-import audit_before_ppt
 
 
 def main() -> None:
