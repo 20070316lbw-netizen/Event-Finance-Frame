@@ -6,6 +6,18 @@
 ---
 分钟阶段读取 `HF_API_KEY` 或 `HF_DATA_API_KEY`, 根据文件版本跳过已覆盖的分钟行情
 
+## Zed 工作区
+
+论文和 Studio 各自使用独立 Git 仓库. 首次使用时将 EFF-Papers 克隆到 `papers/`, 将 EFF-Studio 克隆到 `studio/`. 已有独立仓库时跳过此步.
+
+在仓库根目录运行 `uv sync` 安装可编辑的 `event_finance_frame` 包. 按任务单独打开窗口:
+
+- `zed -n .` 开发 EFF, 主窗口排除论文, Studio 和大批数据文件
+- `zed -n papers` 编写论文和实验, 共用根目录的 `.venv` 和 `src`
+- `zed -n studio` 开发 Rust 项目, 排除 `target` 和 `dist`
+
+实验命令若以仓库根目录为基准, 在 papers 终端先运行 `cd ..`.
+
 ## Kaggle 多频预训练
 
 在本地项目根目录运行以下代码, 从两个只读 DuckDB 导出训练包到新目录

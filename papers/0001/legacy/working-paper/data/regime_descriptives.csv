@@ -1,5 +1,0 @@
-filing_regime,regime_label,n,share_pct,mean_5d,std_5d,q05_5d,q95_5d,mean_abs_5d,mean_path_min,mean_path_max,mean_path_range,mean_overnight_var_share_5d,m3aci_overnight_first_breach_share_pct,note
-0,Post_Filing,38134,9.687,0.00051,0.036361,-0.055964,0.056322,0.026223,-0.023863,0.024449,0.048312,0.33758,13.9468,"Eval sample; 5d log excess return, std ddof=1, quantiles linear; see paper/data/README.md for definitions."
-1,Quiet,279389,70.9716,8.3e-05,0.037262,-0.055539,0.055747,0.025926,-0.0239,0.023732,0.047633,0.34816,15.0642,"Eval sample; 5d log excess return, std ddof=1, quantiles linear; see paper/data/README.md for definitions."
-2,Event_Due,76140,19.3414,-0.000587,0.055545,-0.086406,0.08107,0.037142,-0.032049,0.030955,0.063004,0.502821,32.8078,"Eval sample; 5d log excess return, std ddof=1, quantiles linear; see paper/data/README.md for definitions."
-total,Total,393663,100.0,-5e-06,0.041356,-0.061135,0.06061,0.028124,-0.025473,0.025199,0.050672,0.377048,20.6009,"Eval sample; 5d log excess return, std ddof=1, quantiles linear; see paper/data/README.md for definitions."

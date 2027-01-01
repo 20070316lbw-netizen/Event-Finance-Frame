@@ -1,6 +1,0 @@
-segment,n,min_date,max_date
-Train (label_end < 2025-04-08),206879,2023-07-03,2025-03-31
-Purge_Gap,2315,2025-04-01,2025-04-07
-Test (date >= 2025-04-08),169315,2025-04-08,2026-10-01
-NonOverlap_Train (day_idx%5==0),41565,2023-07-03,2025-03-31
-NonOverlap_Test (day_idx%5==0),33592,2025-04-08,2026-10-01

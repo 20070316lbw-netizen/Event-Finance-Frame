@@ -1,0 +1,7 @@
+{
+  "pythonVersion": "3.12",
+  "include": ["src", "test", "examples", "devtools"],
+  "venvPath": ".",
+  "venv": ".venv",
+  "extraPaths": ["src"]
+}

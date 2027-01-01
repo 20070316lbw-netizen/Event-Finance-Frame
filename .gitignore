@@ -42,3 +42,7 @@ data.zip
 
 /models/*.zip
 /models/**/*.pt
+
+# Independent workspaces
+/papers/
+/studio/

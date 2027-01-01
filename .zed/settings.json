@@ -1,0 +1,7 @@
+{
+  "file_scan_exclusions": [
+    "...", "data", "dist", "papers", "studio", ".archive",
+    ".venv", "**/__pycache__", "**/.pytest_cache", "**/.ruff_cache",
+    "**/*.pt", "**/*.zip", "**/*.duckdb", "**/*.parquet"
+  ]
+}
